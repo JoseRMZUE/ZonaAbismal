@@ -58,6 +58,7 @@ var persecucion_restante: float = 0.0
 var ataques_seguidos: int = 0
 var persiguiendo: bool = false
 var jugador_en_rango_anterior: bool = false
+var presentacion_activa: bool = false
  
 # animaciones
 const ANIM_POR_ACCION := {0: "atacar", 1: "cargar", 2: "defender", 3: "golpe_fuerte", 4: "curarse"}
@@ -74,11 +75,13 @@ const CLIPS_CREATURE := {
 	"golpe_fuerte": "mutant jump attack.fbx",
 	"curarse": "mutant idle (2).fbx",
 	"furia": "mutant roaring.fbx",
-	"golpe_recibido": "mutant jumping.fbx",
+	"golpe_recibido": "TakingPunch.fbx",
 	"muerte": "mutant dying.fbx"
 }
+
 var modelo: Node3D
 var anim: AnimationPlayer
+@onready var efectos: Node = get_node_or_null("ControlEfectos")
 var _anim_prev: String = ""
 var _pos_prev: float = 0.0
 var _salto_activo: bool = false
@@ -103,6 +106,13 @@ func _physics_process(delta: float) -> void:
 		_prueba()
 
 	if muerto:
+		return
+
+	# La presentación del jefe debe terminar antes de iniciar el combate.
+	if presentacion_activa:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		move_and_slide()
 		return
 
 	# El root motion del salto desplaza el cuerpo con colisiones. Se pausa
@@ -130,6 +140,8 @@ func _physics_process(delta: float) -> void:
 		jugador_en_sala = true
 		reloj = ritmo
 		print("El jefe detecta al jugador: comienza el combate")
+		_iniciar_presentacion()
+		return
 	elif not esta_en_sala:
 		if jugador_en_sala:
 			print("El jugador salió de la sala: el jefe se calma")
@@ -220,6 +232,7 @@ func jugar_turno() -> void:
  
 		Accion.CARGAR:
 			cargado = true
+			Sonido.reproducir(self, "rugido_corto_jefe", global_position)
 			print("    carga fuerzas")
  
 		Accion.DEFENDER:
@@ -232,6 +245,7 @@ func jugar_turno() -> void:
 		Accion.CURARSE:
 			curas -= 1
 			vida += cura
+			Sonido.reproducir(self, "rugido_corto_jefe", global_position)
 			print("    se cura: vida ", vida)
  
 
@@ -292,26 +306,41 @@ func aturdir() -> void:
 	golpes_pendientes = golpes_por_parry
 	_mirar_al_jugador()
 	print("    PARRY: el jefe queda aturdido ", aturdimiento, " s")
+	# El destello dorado marca el parry exitoso, como en los demás enemigos.
+	if efectos != null:
+		efectos.destello(efectos.color_parry)
 	_reproducir("golpe_recibido", false)
  
 
-func recibir_golpe(cuanto: int) -> void:
+func recibir_golpe(cuanto: int) -> bool:
 	if muerto:
-		return
+		return false
  
 	if not aturdido or golpes_pendientes <= 0:
 		print("    el jefe bloquea: solo recibe daño tras un parry")
-		return
+		return false
  
-	var total := cuanto * 2 if golpes_pendientes == golpes_por_parry else cuanto
+	# Apuntar ya duplica el primer contragolpe tras el parry; aquí solo se
+	# consume el golpe pendiente para evitar volver a multiplicar el daño.
+	var total := cuanto
 	golpes_pendientes -= 1
 	vida = maxi(vida - total, 0)
  
 	print("    el enemigo recibe ", total, ": vida ", vida)
+	# El golpe recibido suena en el mismo instante que el contacto de la espada.
+	var retraso_sonido := 0.0
+	var jugador_atacante := get_tree().get_first_node_in_group("jugador")
+	if jugador_atacante != null and "adelanto_golpe" in jugador_atacante:
+		retraso_sonido = jugador_atacante.adelanto_golpe
+	Sonido.reproducir(self, "golpe_recibido", global_position, retraso_sonido)
+	# Solo un impacto aceptado durante la ventana posterior al parry genera
+	# el destello blanco de daño; los golpes bloqueados no alteran lo visual.
+	if efectos != null:
+		efectos.destello(efectos.color_golpe)
  
 	if vida <= 0:
 		_morir()
-		return
+		return true
  
 	if vida <= vida_baja and not en_fase_final:
 		en_fase_final = true
@@ -319,7 +348,8 @@ func recibir_golpe(cuanto: int) -> void:
 		fase_final_iniciada.emit()
  
 	_reproducir("golpe_recibido", false)
- 
+	return true
+
 
 func _terminar_aturdimiento() -> void:
 	aturdido = false
@@ -327,6 +357,17 @@ func _terminar_aturdimiento() -> void:
 	reloj = ritmo
 	print("    el jefe se recupera")
 	_reproducir("cargado_idle" if cargado else "idle", false)
+
+
+func _iniciar_presentacion() -> void:
+	if muerto or anim == null or not anim.has_animation("furia"):
+		return
+	presentacion_activa = true
+	velocity.x = 0.0
+	velocity.z = 0.0
+	_mirar_al_jugador()
+	_reproducir("furia", false)
+	Sonido.reproducir(self, "rugido_jefe", global_position)
 
 
 func _perseguir_jugador(jugador: Node3D, delta: float) -> void:
@@ -508,6 +549,10 @@ func _animar(accion: int) -> void:
 func _al_terminar_animacion(nombre: StringName) -> void:
 	if muerto or anim.is_playing():   
 		return
+	if presentacion_activa and nombre == &"furia":
+		presentacion_activa = false
+		_reproducir("idle", false)
+		return
 	if aturdido:                      
 		anim.speed_scale = 0.4
 		anim.play("idle", 0.12)
@@ -548,6 +593,10 @@ func _resolver_impacto(accion: String, cantidad: int) -> void:
 	if _parry_activo(jugador):
 		print("    ¡parry! desvia el ", accion)
 		aturdir()
+		# Usa el mismo choque sonoro y contragolpe que los demás enemigos.
+		var parry = jugador.get_node_or_null("Parry")
+		if parry != null and parry.has_method("exito"):
+			parry.exito(aturdimiento, global_position)
 		return
  
 	var salud = jugador.get_node_or_null("Salud")

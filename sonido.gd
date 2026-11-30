@@ -10,6 +10,8 @@ const CARPETA = "res://Audio/"
 const BANCO = {
 	"rugido_verdugo": {"archivos": ["rugido_verdugo"], "db": 0.0},
 	"rugido_hermano": {"archivos": ["rugido_hermano"], "db": 0.0},
+	"rugido_jefe": {"archivos": ["rugido_jefe"], "db": 0.0},
+	"rugido_corto_jefe": {"archivos": ["rugido_corto_jefe"], "db": 0.0},
 	"ataque_verdugo": {"archivos": ["ataque_verdugo"], "db": -1.0},
 	"ataque_hermano": {"archivos": ["ataque_hermano"], "db": -1.0},
 	"golpe_recibido": {"archivos": ["golpe_recibido"], "db": 0.0},
@@ -27,6 +29,7 @@ const TAMANO_UNIDAD = 20.0
 
 # Los archivos ya cargados (se cargan una sola vez).
 static var cache: Dictionary = {}
+const RUGIDO_CORTO_JEFE: AudioStream = preload("res://Audio/rugido_corto_jefe.wav")
 
 
 # desde:    cualquier nodo del árbol (sirve para llegar a la escena).
@@ -75,6 +78,10 @@ const EXTENSIONES = ["wav", "ogg", "mp3"]
 
 static func _cargar(archivo: String):
 	if cache.has(archivo):
+		return cache[archivo]
+	# Dependencia estática para que el efecto se incluya también en builds exportados.
+	if archivo == "rugido_corto_jefe":
+		cache[archivo] = RUGIDO_CORTO_JEFE
 		return cache[archivo]
 	for ext in EXTENSIONES:
 		var ruta = CARPETA + archivo + "." + ext

@@ -34,17 +34,31 @@ func _physics_process(delta):
 		var d = snappedf(origen.distance_to(golpe.position), 0.01)
 		print("le dio a ", golpe.collider.name, " a ", d, " m")
 		if golpe.collider.has_method("recibir_golpe"):
-			var danio_final = danio
-			var sonido = "espada_golpe"
-			if tras_parry:
-				danio_final = danio * 2
-				# PARRY: el doble es para UN golpe; después vuelve a lo normal.
+			# No consumas el contragolpe si el objetivo (como el jefe protegido)
+			# rechaza el daño; el tajo ya sonó al iniciar la animación.
+			var es_contragolpe = tras_parry
+			var danio_final = danio * 2 if es_contragolpe else danio
+			var resultado = golpe.collider.recibir_golpe(danio_final)
+			if resultado is bool and not resultado:
+				# El jefe bloquea los impactos fuera de su aturdimiento: suena
+				# el choque metálico en el mismo cuadro de contacto de la espada.
+				var retraso_bloqueo = retraso_impacto
+				if "adelanto_golpe" in pj:
+					retraso_bloqueo = pj.adelanto_golpe
+				Sonido.reproducir(pj, "espada_contragolpe", golpe.position, retraso_bloqueo)
+				return
+			if es_contragolpe:
+				# PARRY: el doble es para UN golpe válido; después vuelve a lo normal.
 				tras_parry = false
 				reloj_doble = 0.0
 				print("doble daño tras parry: ", danio_final)
-				sonido = "espada_contragolpe"
-			golpe.collider.recibir_golpe(danio_final)
-			# SONIDO: el impacto suena cuando la espada toca en la animación.
+			if es_contragolpe and resultado is bool:
+				# El jefe reproduce su propio golpe_recibido al aceptar el daño;
+				# evita superponer espada_contragolpe en ese mismo impacto.
+				return
+			# El tajo ya suena al iniciar; el contacto coincide con el cuadro
+			# de impacto gracias al adelanto_golpe configurado en el Personaje.
+			var sonido = "espada_contragolpe" if es_contragolpe else "espada_golpe"
 			var retraso = retraso_impacto
 			if "adelanto_golpe" in pj:
 				retraso = pj.adelanto_golpe
