@@ -7,6 +7,7 @@ enum Estado { LISTA, ACTIVA, RECARGA }
 @export var recarga = 0.5
 @onready var pj = get_parent()
 @export var margen = 0.15
+@export var fervor_por_parry = 6
 
 var estado = Estado.LISTA
 var tiempo = 0.0
@@ -38,14 +39,6 @@ func empezar():
 	pj.empuje = Vector3.ZERO
 	pj.accion = "interact-right"
 
-	# la regla propia de Zona Abismal: el fervor
-	fervor += 6
-	if fervor > 100:
-		fervor = 100
-	print("fervor: ", fervor, "%")
-	if fervor >= 100:
-		print("habilidad lista")
-
 func terminar():
 	estado = Estado.RECARGA
 	tiempo = recarga
@@ -69,6 +62,10 @@ func esta_activa():
 # a mitad de camino entre los dos, donde chocan las armas.
 func exito(segundos, enemigo_pos = null):
 	print("parry exitoso: doble daño por ", segundos, " s")
+	fervor = mini(fervor + fervor_por_parry, 100)
+	print("fervor: ", fervor, "%")
+	if fervor >= 100:
+		print("habilidad lista")
 	# DESTELLO + SONIDO: el choque del parry.
 	var punto = pj.global_position + Vector3(0, 1.1, 0)
 	if enemigo_pos != null:
