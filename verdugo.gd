@@ -29,7 +29,7 @@ enum Estado { ACERCARSE, RUGIR, AVISO, GOLPE, RECARGA, HUIR, ATURDIDO, MUERTO } 
 # lo sigue viendo hasta 1.5 veces esa distancia (histéresis, como el Hermano).
 @export var rango_vision = 12.0
 # RUGIDO: cuánto dura el rugido antes de ir por el jugador (el aviso para él).
-@export var tiempo_rugido = 2.6
+@export var tiempo_rugido = 0.9
 # RUGIDO: segundos que espera el sonido desde que arranca la animación, para
 # que el grito caiga cuando abre la boca (se ajusta mirando el juego).
 @export var retraso_rugido = 0.5
@@ -243,6 +243,8 @@ func recibir_golpe(cuanto):
 	# MUERTE: a un cuerpo que ya cayó no se le resta más.
 	if muerto:
 		return
+	if estado == Estado.RUGIR:
+		reloj = 0.0
 	vida = maxi(vida - cuanto, 0)
 	print(name, " vida ", vida)
 	# DESTELLO: pulso blanco cuando le pegan.

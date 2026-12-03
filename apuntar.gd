@@ -4,6 +4,7 @@ extends Node
 @export var alcance = 2.5
 @export_enum("Personaje", "Centro de la cámara", "Mouse") var desde = 0
 @export var danio = 20
+@export var danio_parry = 3
 @export var cadencia = 0.3
 @export var tras_parry = false
 # SONIDO: segundos entre apretar el botón y que la espada toque en la animación
@@ -37,7 +38,7 @@ func _physics_process(delta):
 			# No consumas el contragolpe si el objetivo (como el jefe protegido)
 			# rechaza el daño; el tajo ya sonó al iniciar la animación.
 			var es_contragolpe = tras_parry
-			var danio_final = danio * 2 if es_contragolpe else danio
+			var danio_final = danio_parry if es_contragolpe else danio
 			var resultado = golpe.collider.recibir_golpe(danio_final)
 			if resultado is bool and not resultado:
 				# El jefe bloquea los impactos fuera de su aturdimiento: suena

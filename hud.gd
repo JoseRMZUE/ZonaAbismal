@@ -664,7 +664,7 @@ func _pantalla_inicio(vp, fuente, pausa = false):
 		lienzo.draw_string(fuente, Vector2(dx, ty + base), t_[1], HORIZONTAL_ALIGNMENT_LEFT, -1, desc, hueso)
 		ty += fila
 
-	lienzo.draw_string(fuente, Vector2(x0, ty + 12.0 * e), "Tras un parry, tu siguiente golpe hace daño doble.", HORIZONTAL_ALIGNMENT_CENTER, w, int(14 * e), sombra)
+	lienzo.draw_string(fuente, Vector2(x0, ty + 12.0 * e), "Tras un parry, tu siguiente golpe hace el triple de daño.", HORIZONTAL_ALIGNMENT_CENTER, w, int(14 * e), sombra)
 
 	var parpadeo = 0.6 + 0.4 * sin(t * 4.0)
 	var a2 = a * parpadeo
@@ -705,9 +705,9 @@ func _aviso_parry(vp, fuente):
 	if aviso_tipo == 2:
 		tecla_txt = "J"
 		linea1 = "¡Parry! Ataca ahora con J"
-		linea2 = "El siguiente golpe hace daño doble"
+		linea2 = "El siguiente golpe hace el triple de daño"
 	elif aviso_tipo == 3:
-		linea1 = "Contra el Jefe, el parry duplica tu daño"
+		linea1 = "Contra el Jefe, el parry triplica tu daño"
 		linea2 = "Desvía su golpe con K y ataca enseguida con J"
 	var tam = int(15 * e)
 	var t1 = int(17 * e)

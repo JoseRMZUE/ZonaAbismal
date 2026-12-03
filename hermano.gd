@@ -30,7 +30,7 @@ enum Estado { PATRULLAR, ESPERAR, RUGIR, PERSEGUIR, ATACAR, BUSCAR, ATURDIDO, MU
 # MUERTE: segundos que el cuerpo queda en el piso después de la animación.
 @export var espera_cuerpo = 1.0
 # RUGIDO: cuánto ruge al descubrir al jugador, antes de salir corriendo tras él.
-@export var tiempo_rugido = 1.6
+@export var tiempo_rugido = 0.9
 # RUGIDO: segundos que espera el sonido desde que arranca la animación de rugir.
 @export var retraso_rugido = 0.0
 # SONIDO: el archivo de ataque trae el golpe a 0.30 s de su inicio; arranca así
@@ -241,6 +241,8 @@ func recibir_golpe(cuanto):
 	# MUERTE: a un cuerpo que ya cayó no se le resta más.
 	if muerto:
 		return
+	if estado == Estado.RUGIR:
+		reloj = 0.0
 	vida -= cuanto
 	print(name, ": vida ", vida)
 	# DESTELLO: pulso blanco cuando le pegan.
