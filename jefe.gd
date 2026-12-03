@@ -316,14 +316,12 @@ func recibir_golpe(cuanto: int) -> bool:
 	if muerto:
 		return false
  
-	if not aturdido or golpes_pendientes <= 0:
-		print("    el jefe bloquea: solo recibe daño tras un parry")
-		return false
- 
-	# Apuntar ya duplica el primer contragolpe tras el parry; aquí solo se
-	# consume el golpe pendiente para evitar volver a multiplicar el daño.
+	# PARRY OPCIONAL: el jefe siempre recibe daño. El doble daño después de
+	# un parry ya lo pone apuntar.gd (tras_parry), igual que con los demás
+	# enemigos; aquí no se vuelve a multiplicar.
 	var total := cuanto
-	golpes_pendientes -= 1
+	if golpes_pendientes > 0:
+		golpes_pendientes -= 1
 	vida = maxi(vida - total, 0)
  
 	print("    el enemigo recibe ", total, ": vida ", vida)
@@ -333,8 +331,7 @@ func recibir_golpe(cuanto: int) -> bool:
 	if jugador_atacante != null and "adelanto_golpe" in jugador_atacante:
 		retraso_sonido = jugador_atacante.adelanto_golpe
 	Sonido.reproducir(self, "golpe_recibido", global_position, retraso_sonido)
-	# Solo un impacto aceptado durante la ventana posterior al parry genera
-	# el destello blanco de daño; los golpes bloqueados no alteran lo visual.
+	# Destello blanco de daño en cada golpe que recibe.
 	if efectos != null:
 		efectos.destello(efectos.color_golpe)
  
@@ -347,7 +344,11 @@ func recibir_golpe(cuanto: int) -> bool:
 		print("    FASE FINAL: pesos ", pesos_fase_final)
 		fase_final_iniciada.emit()
  
-	_reproducir("golpe_recibido", false)
+	# Solo se dobla de dolor si está aturdido por un parry. Fuera de eso
+	# aguanta el golpe sin cortar su ataque: si cada espadazo lo
+	# interrumpiera, se le podría encadenar sin que llegue a pegar nunca.
+	if aturdido:
+		_reproducir("golpe_recibido", false)
 	return true
 
 

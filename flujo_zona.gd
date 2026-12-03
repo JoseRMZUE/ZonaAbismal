@@ -65,7 +65,7 @@ func _guardianes_caidos():
 
 
 func _llego_al_salon():
-	get_tree().call_group("hud", "poner_objetivo", "Derrota al Jefe: solo recibe daño tras un parry")
+	get_tree().call_group("hud", "poner_objetivo", "Derrota al Jefe: usa el parry y duplica tu daño")
 
 
 func _jefe_vencido():

@@ -52,7 +52,7 @@ func _physics_process(delta):
 				tras_parry = false
 				reloj_doble = 0.0
 				print("doble daño tras parry: ", danio_final)
-			if es_contragolpe and resultado is bool:
+			if resultado is bool:
 				# El jefe reproduce su propio golpe_recibido al aceptar el daño;
 				# evita superponer espada_contragolpe en ese mismo impacto.
 				return
