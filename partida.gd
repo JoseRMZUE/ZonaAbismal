@@ -32,6 +32,7 @@ enum Estado { JUGANDO, GANO, PERDIO }
 @export var puntos_parry = 5
 @export var puntos_coleccionable = 20
 @export var puntos_jefe = 100
+@export var puntos_por_vida_sobrante = 50
 # perder la ceniza tantas veces = la peor puntuación posible (concepto, regla 6)
 @export var perdidas_para_peor = 2
 
@@ -189,9 +190,11 @@ func recuperar_ceniza(nodo, cantidad, vida_recuperada = 1) -> bool:
 	if salud == null or not is_instance_valid(salud):
 		return false
 	var vida_antes: int = salud.vida
-	salud.vida = mini(salud.vida + maxi(int(vida_recuperada), 0), vida_maxima)
+	var curacion_solicitada: int = maxi(int(vida_recuperada), 0)
+	salud.vida = mini(salud.vida + curacion_solicitada, vida_maxima)
 	var recuperada: int = salud.vida - vida_antes
-	var puntos_ceniza: int = maxi(int(cantidad), 0)
+	var vida_sobrante: int = curacion_solicitada - recuperada
+	var puntos_ceniza: int = maxi(int(cantidad), 0) + vida_sobrante * puntos_por_vida_sobrante
 	puntos += puntos_ceniza
 	if not bool(nodo.get("es_ceniza_muerte")):
 		puntos_totales += puntos_ceniza
@@ -200,7 +203,8 @@ func recuperar_ceniza(nodo, cantidad, vida_recuperada = 1) -> bool:
 	if nodo == ceniza_muerte_actual:
 		ceniza_muerte_actual = null
 	_elegir_ceniza_actual()
-	print("ceniza absorbida: +", recuperada, " vida y +", puntos_ceniza,
+	print("ceniza absorbida: +", recuperada, " vida, ", vida_sobrante,
+		" vida sobrante convertida en puntos y +", puntos_ceniza,
 		" puntos · vida actual ", salud.vida)
 	ceniza_recuperada.emit(recuperada, puntos_ceniza)
 	return true

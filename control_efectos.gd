@@ -12,26 +12,32 @@ extends Node
 
 var material = null
 var intensidad = 0.0
+var _k_apagado_actual = 10.0
 
 
 func _ready():
 	material = ShaderMaterial.new()
 	material.shader = load("res://efecto_objeto.gdshader")
+	_k_apagado_actual = k_apagado
 	# owned = false: las mallas vienen de una escena instanciada (el modelo).
 	for malla in get_parent().find_children("*", "MeshInstance3D", true, false):
 		malla.material_overlay = material
 
 
 func _process(delta):
-	intensidad = SistemaEventos.decaer(intensidad, 0.0, k_apagado, delta)
+	intensidad = SistemaEventos.decaer(intensidad, 0.0, _k_apagado_actual, delta)
 	material.set_shader_parameter("intensidad", intensidad)
 
 
 func mantener(color):
 	material.set_shader_parameter("color_flash", color)
 	intensidad = 1.0
+	_k_apagado_actual = k_apagado
 
 
-func destello(color, fuerza = 1.0):
+func destello(color, fuerza = 1.0, duracion = -1.0):
 	material.set_shader_parameter("color_flash", color)
 	intensidad = fuerza
+	# Duración hasta que quede el 5% del brillo inicial. Con -1 conserva
+	# el decaimiento exponencial configurado originalmente para otros actores.
+	_k_apagado_actual = -log(0.05) / duracion if duracion > 0.0 else k_apagado

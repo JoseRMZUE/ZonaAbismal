@@ -70,10 +70,27 @@ func mas_cercano():
 	for obj in get_tree().get_nodes_in_group("interactivos"):
 		var d = distancia_a(obj)
 
-		if d <= alcance and (mejor == null or d < distancia_a(mejor)):
+		if d <= alcance and tiene_linea_de_vision(obj) and (mejor == null or d < distancia_a(mejor)):
 			mejor = obj
 
 	return mejor
+
+
+func tiene_linea_de_vision(obj) -> bool:
+	# La ceniza puede no tener colisionador, por eso se comprueba el rayo
+	# únicamente hasta un punto por encima de ella, no hasta su centro físico.
+	var inicio: Vector3 = pj.global_position + Vector3(0.0, 0.85, 0.0)
+	var fin: Vector3 = obj.global_position + Vector3(0.0, 0.45, 0.0)
+	var consulta := PhysicsRayQueryParameters3D.create(inicio, fin)
+	consulta.exclude = [pj.get_rid()]
+	var impacto: Dictionary = pj.get_world_3d().direct_space_state.intersect_ray(consulta)
+	if impacto.is_empty():
+		return true
+	var obstaculo = impacto.get("collider")
+	# Si un interactivo tiene colisionador propio, ese impacto sí es válido.
+	if obstaculo == obj:
+		return true
+	return obstaculo is Node and obj.is_ancestor_of(obstaculo)
 
 
 func distancia_a(obj):

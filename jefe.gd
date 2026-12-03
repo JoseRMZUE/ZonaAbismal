@@ -1,75 +1,84 @@
 extends CharacterBody3D
 
-signal impacto(accion: String, cantidad: int)   # en el instante del golpe: conectala al dano del jugador
-signal fase_final_iniciada
 signal jefe_vencido
+signal jefe_ataque_inminente(tipo: String, duracion: float)
  
 enum Accion { ATACAR, CARGAR, DEFENDER, GOLPE_FUERTE, CURARSE }
- 
 
-@export var ritmo: float = 2              
-@export var danio: int = 1                   
-@export var cuantos_turnos: int = 0          
-@export var vida: int = 10
-@export var vida_baja: int = 5               
-@export var curas: int = 0                   
+@export_group("Combate")
+@export var ritmo: float = 1.4
+@export var danio: int = 1
+@export var vida: int = 50
+@export var vida_baja: int = 25
+@export var curas: int = 0
 @export var cura: int = 0
-@export var aturdimiento: float = 1.5        
-@export var golpes_por_parry: int = 1        
-# conexion con el jugador (Personaje > Parry / Salud)
-@export var alcance_ataque: float = 2.0      
-@export var margen_parry: float = 0.15       
-@export var patron: Array[int] = [0, 0, 1, 0, 0, 2]
-@export var pesos: Array[int] = [40, 40, 20]               
-@export var pesos_fase_final: Array[int] = [30, 45, 25]    
-@export var semilla: int = 0                 
-@export var factor_acelera: float = 0.90
-@export var mirar_al_jugador: bool = true
-@export var liberar_al_morir: bool = true    
+@export var aturdimiento: float = 1.5
+@export var alcance_ataque: float = 2.0
+@export var margen_parry: float = 0.15
+@export var pausa_combo: float = 0.18
+@export var max_ataques_combo: int = 3
+@export_range(0.1, 1.0, 0.05) var multiplicador_velocidad_zarpazo: float = 0.75
+
+@export_group("Guardia y señales visuales")
+@export var duracion_bloqueo: float = 1.15
+@export var oportunidad_bloqueo: float = 0.28
+@export var duracion_flash_danio: float = 0.38
+@export var duracion_flash_parry: float = 0.72
+
+@export_group("Patrones")
+@export var patron: Array[int] = [0, 0, 0, 2, 0, 0, 1, 0, 0, 2, 0, 3]
+@export var pesos: Array[int] = [62, 18, 20]
+@export var pesos_fase_final: Array[int] = [55, 25, 20]
+@export var semilla: int = 0
+
+@export_group("Derrota")
+@export var liberar_al_morir: bool = true
 @export var espera_liberar: float = 4.0
-@export var modo_prueba: bool = false        
+
 @export_group("Comportamiento en sala")
 @export var radio_activacion: float = 16.0
-@export var velocidad_persecucion: float = 3.5 # velocidad de carrera a larga distancia
+@export var velocidad_persecucion: float = 3.5
 @export var velocidad_caminar: float = 1.45
 @export var distancia_correr: float = 4.0
 @export var duracion_persecucion: float = 0.45
 @export var distancia_frenado: float = 1.0
 @export var aceleracion_movimiento: float = 5.5
 @export var distancia_perseguir: float = 2.0
+@export var mirar_al_jugador: bool = true
  
 
 var indice: int = 0
 var turno_numero: int = 0
 var reloj: float = 0.0
 var cargado: bool = false
-var ultima_accion: int = 0
 var aturdido: bool = false
 var aturdido_restante: float = 0.0
-var golpes_pendientes: int = 0
-var en_fase_final: bool = false
 var muerto: bool = false
-var _fin_impreso: bool = false
  
 var rng := RandomNumberGenerator.new()
-var veces: Array[int] = [0, 0, 0]
 var jugador_en_sala: bool = false
 var persecucion_restante: float = 0.0
 var ataques_seguidos: int = 0
 var persiguiendo: bool = false
 var jugador_en_rango_anterior: bool = false
 var presentacion_activa: bool = false
+var bloqueo_activo: bool = false
+var bloqueo_restante: float = 0.0
+var _ataque_anim_actual: String = "atacar"
+var _ultima_anim_ataque: String = ""
  
 # animaciones
 const ANIM_POR_ACCION := {0: "atacar", 1: "cargar", 2: "defender", 3: "golpe_fuerte", 4: "curarse"}
-const ANIM_PROTEGIDAS := ["cargar", "cargado_idle", "golpe_fuerte", "muerte"]
-const IMPACTOS := {"atacar": 0.43, "golpe_fuerte": 1.05}
+# Instantes de contacto medidos en el clip: la mano del zarpazo llega al frente
+# cerca de su extensión máxima, alrededor de 1.20 s.
+const IMPACTOS := {"atacar": 0.43, "zarpazo": 1.20, "golpe_fuerte": 1.05}
 const CLIPS_CREATURE := {
 	"idle": "mutant breathing idle.fbx",
 	"cargado_idle": "mutant flexing muscles.fbx",
 	"walk": "mutant walking.fbx",
 	"run": "mutant run.fbx",
 	"atacar": "mutant punch.fbx",
+	"zarpazo": "mutant swiping.fbx",
 	"cargar": "mutant roaring.fbx",
 	"defender": "mutant flexing muscles.fbx",
 	"golpe_fuerte": "mutant jump attack.fbx",
@@ -97,13 +106,16 @@ func _ready() -> void:
 		rng.seed = semilla
 	reloj = ritmo
 	_preparar_animaciones()
+	if efectos != null:
+		efectos.k_apagado = 7.0
  
 
 func _physics_process(delta: float) -> void:
 	_vigilar_impacto()
-
-	if modo_prueba:
-		_prueba()
+	if bloqueo_restante > 0.0:
+		bloqueo_restante = maxf(bloqueo_restante - delta, 0.0)
+		if bloqueo_restante <= 0.0:
+			bloqueo_activo = false
 
 	if muerto:
 		return
@@ -139,14 +151,12 @@ func _physics_process(delta: float) -> void:
 	if esta_en_sala and not jugador_en_sala:
 		jugador_en_sala = true
 		reloj = ritmo
-		print("El jefe detecta al jugador: comienza el combate")
 		_iniciar_presentacion()
 		return
 	elif not esta_en_sala:
-		if jugador_en_sala:
-			print("El jugador salió de la sala: el jefe se calma")
 		jugador_en_sala = false
 		jugador_en_rango_anterior = false
+		ataques_seguidos = 0
 		persecucion_restante = 0.0
 		velocity.x = move_toward(velocity.x, 0.0, aceleracion_movimiento * delta)
 		velocity.z = move_toward(velocity.z, 0.0, aceleracion_movimiento * delta)
@@ -189,83 +199,66 @@ func _physics_process(delta: float) -> void:
 		_perseguir_jugador(jugador, delta)
 		return
 
-	if cuantos_turnos > 0 and turno_numero >= cuantos_turnos:
-		if not _fin_impreso:
-			_fin_impreso = true
-			print("veces: ", veces)
-		return
-
 	reloj -= delta
 	if reloj <= 0.001:
 		reloj = ritmo
 		jugar_turno()
 
-func _prueba() -> void:
-	if Input.is_action_just_pressed("ui_accept"):
-		jugador_fallo()
-	if Input.is_action_just_pressed("ui_up"):
-		aturdir()
-	if Input.is_action_just_pressed("ui_down"):
-		recibir_golpe(danio)
- 
-
 func jugar_turno() -> void:
 	turno_numero += 1
- 
 	var accion: int = decidir()
-	ultima_accion = accion
+	if accion == Accion.ATACAR:
+		# Alterna puñetazo y zarpazo para variar los ataques.
+		_ataque_anim_actual = "zarpazo" if _ultima_anim_ataque != "zarpazo" and rng.randf() < 0.48 else "atacar"
+		_ultima_anim_ataque = _ataque_anim_actual
+	else:
+		_ataque_anim_actual = "atacar"
 	if accion == Accion.ATACAR or accion == Accion.GOLPE_FUERTE:
 		ataques_seguidos += 1
-		# Encadena ataques; cada tercer ataque hace una breve embestida de persecución.
 		if ataques_seguidos % 3 == 0:
 			persecucion_restante = duracion_persecucion
 	else:
 		ataques_seguidos = 0
 	_mirar_al_jugador()
+	if accion == Accion.DEFENDER:
+		bloqueo_activo = true
+		bloqueo_restante = duracion_bloqueo
+	else:
+		bloqueo_activo = false
+		bloqueo_restante = 0.0
+		if accion == Accion.ATACAR or accion == Accion.GOLPE_FUERTE:
+			# Telegráfico previo al golpe: el HUD lo muestra incluso durante combos.
+			var nombre_aviso := _ataque_anim_actual if accion == Accion.ATACAR else "golpe_fuerte"
+			var duracion_aviso := 0.58 if accion == Accion.GOLPE_FUERTE else 0.42
+			if nombre_aviso == "zarpazo" and anim != null and anim.has_animation("zarpazo"):
+				var velocidad_zarpazo := clampf(anim.get_animation("zarpazo").length / ritmo, 0.5, 4.0)
+				velocidad_zarpazo *= maxf(multiplicador_velocidad_zarpazo, 0.1)
+				duracion_aviso = IMPACTOS["zarpazo"] / velocidad_zarpazo
+			jefe_ataque_inminente.emit(nombre_aviso, duracion_aviso)
 	_animar(accion)
- 
-	print("turno ", turno_numero, ": ", Accion.keys()[accion], " (vida ", vida, ")")
- 
 	match accion:
-		Accion.ATACAR:
-			print("    ataca: ", danio, " de daño")
- 
 		Accion.CARGAR:
 			cargado = true
 			Sonido.reproducir(self, "rugido_corto_jefe", global_position)
-			print("    carga fuerzas")
- 
-		Accion.DEFENDER:
-			print("    se defiende")
- 
 		Accion.GOLPE_FUERTE:
 			cargado = false
-			print("    golpe fuerte: ", danio * 2, " de daño")
- 
 		Accion.CURARSE:
 			curas -= 1
 			vida += cura
 			Sonido.reproducir(self, "rugido_corto_jefe", global_position)
-			print("    se cura: vida ", vida)
- 
-
 func decidir() -> int:
 	if cargado:
 		return Accion.GOLPE_FUERTE
-
-	if vida <= vida_baja and curas > 0:
+	if vida <= vida_baja and curas > 0 and rng.randf() < 0.22:
 		return Accion.CURARSE
- 
-
+	# Defensa intermitente; no encadena guardias consecutivas.
+	if turno_numero >= 2 and not bloqueo_activo and rng.randf() < oportunidad_bloqueo:
+		return Accion.DEFENDER
 	if indice < patron.size():
 		var a: int = patron[indice]
 		indice += 1
 		return a
- 
-	var elegida := elegir_por_peso()
-	veces[elegida] += 1
-	return elegida
- 
+	return elegir_por_peso()
 
 func _pesos_actuales() -> Array[int]:
 	return pesos_fase_final if vida <= vida_baja else pesos
@@ -290,73 +283,44 @@ func elegir_por_peso() -> int:
 	return 0
  
 
-func jugador_fallo() -> void:
-	ritmo = maxf(ritmo * factor_acelera, 0.95)
-	print("    falló: el turno ahora dura ", snappedf(ritmo, 0.01), " s")
- 
-	if anim != null and not muerto and not aturdido and (not anim.is_playing() or anim.current_animation == "idle"):
-		_reproducir("furia", false)
- 
-
 func aturdir() -> void:
 	if muerto:
 		return
 	aturdido = true
 	aturdido_restante = aturdimiento
-	golpes_pendientes = golpes_por_parry
 	_mirar_al_jugador()
-	print("    PARRY: el jefe queda aturdido ", aturdimiento, " s")
 	# El destello dorado marca el parry exitoso, como en los demás enemigos.
 	if efectos != null:
-		efectos.destello(efectos.color_parry)
-	_reproducir("golpe_recibido", false)
+		efectos.destello(efectos.color_parry, 1.0, duracion_flash_parry)
+	if anim != null and anim.has_animation("golpe_recibido"):
+		anim.speed_scale = clampf(anim.get_animation("golpe_recibido").length / maxf(aturdimiento, 0.5), 0.5, 4.0)
+		anim.play("golpe_recibido", 0.08)
  
 
 func recibir_golpe(cuanto: int) -> bool:
 	if muerto:
 		return false
- 
-	# PARRY OPCIONAL: el jefe siempre recibe daño. El doble daño después de
-	# un parry ya lo pone apuntar.gd (tras_parry), igual que con los demás
-	# enemigos; aquí no se vuelve a multiplicar.
-	var total := cuanto
-	if golpes_pendientes > 0:
-		golpes_pendientes -= 1
-	vida = maxi(vida - total, 0)
- 
-	print("    el enemigo recibe ", total, ": vida ", vida)
-	# El golpe recibido suena en el mismo instante que el contacto de la espada.
+	# En guardia, rechaza el daño; apuntar.gd emite el choque y conserva el parry.
+	if bloqueo_activo and not aturdido:
+		return false
+	vida = maxi(vida - cuanto, 0)
 	var retraso_sonido := 0.0
 	var jugador_atacante := get_tree().get_first_node_in_group("jugador")
 	if jugador_atacante != null and "adelanto_golpe" in jugador_atacante:
 		retraso_sonido = jugador_atacante.adelanto_golpe
 	Sonido.reproducir(self, "golpe_recibido", global_position, retraso_sonido)
-	# Destello blanco de daño en cada golpe que recibe.
 	if efectos != null:
-		efectos.destello(efectos.color_golpe)
- 
+		efectos.destello(efectos.color_aviso, 1.0, duracion_flash_danio)
 	if vida <= 0:
 		_morir()
 		return true
- 
-	if vida <= vida_baja and not en_fase_final:
-		en_fase_final = true
-		print("    FASE FINAL: pesos ", pesos_fase_final)
-		fase_final_iniciada.emit()
- 
-	# Solo se dobla de dolor si está aturdido por un parry. Fuera de eso
-	# aguanta el golpe sin cortar su ataque: si cada espadazo lo
-	# interrumpiera, se le podría encadenar sin que llegue a pegar nunca.
 	if aturdido:
 		_reproducir("golpe_recibido", false)
 	return true
 
-
 func _terminar_aturdimiento() -> void:
 	aturdido = false
-	golpes_pendientes = 0
 	reloj = ritmo
-	print("    el jefe se recupera")
 	_reproducir("cargado_idle" if cargado else "idle", false)
 
 
@@ -400,7 +364,6 @@ func _morir() -> void:
 		return
 	muerto = true
 	aturdido = false
-	print("    el jefe es vencido")
 	_reproducir("muerte", false)
 	var partida = get_tree().get_first_node_in_group("partida")
 	if partida != null and partida.has_method("dejar_ceniza_enemigo"):
@@ -534,18 +497,22 @@ func _reproducir(nombre: String, ajustar: bool = true) -> void:
 	if anim == null or not anim.has_animation(nombre):
 		return
 	if ajustar:
-		anim.speed_scale = clampf(anim.get_animation(nombre).length / ritmo, 0.5, 4.0)
+		var velocidad := clampf(anim.get_animation(nombre).length / ritmo, 0.5, 4.0)
+		if nombre == "zarpazo":
+			velocidad *= multiplicador_velocidad_zarpazo
+		anim.speed_scale = velocidad
 	elif nombre == "idle" or nombre == "cargado_idle":
 		anim.speed_scale = clampf(1.0 / ritmo, 0.8, 2.5)
 	else:
 		anim.speed_scale = 1.0
-	anim.play(nombre, 0.12)
+	anim.play(nombre, 0.18)
  
 
 func _animar(accion: int) -> void:
 	if accion == Accion.GOLPE_FUERTE:
 		_iniciar_salto_animado()
-	_reproducir(ANIM_POR_ACCION.get(accion, "idle"))
+	var nombre := _ataque_anim_actual if accion == Accion.ATACAR else String(ANIM_POR_ACCION.get(accion, "idle"))
+	_reproducir(nombre)
 
 func _al_terminar_animacion(nombre: StringName) -> void:
 	if muerto or anim.is_playing():   
@@ -558,13 +525,30 @@ func _al_terminar_animacion(nombre: StringName) -> void:
 		anim.speed_scale = 0.4
 		anim.play("idle", 0.12)
 		return
+	# Cuando un ataque termina cerca del jugador, encadena el siguiente
+	# con una pausa corta en vez de esperar el ritmo completo. El límite
+	# mantiene ventanas claras para parry y evita combos infinitos.
+	var es_ataque := nombre == &"atacar" or nombre == &"zarpazo" or nombre == &"golpe_fuerte"
+	if es_ataque and ataques_seguidos < max_ataques_combo:
+		var jugador := get_tree().get_first_node_in_group("jugador") as Node3D
+		var puede_encadenar := (
+			jugador != null
+			and jugador_en_sala
+			and global_position.distance_to(jugador.global_position) <= alcance_ataque + 0.35
+		)
+		if puede_encadenar:
+			reloj = pausa_combo
+		else:
+			reloj = ritmo
+	else:
+		reloj = ritmo
 	if nombre == &"cargar" or nombre == &"cargado_idle":
 		_reproducir("cargado_idle" if cargado else "idle", false)
 	else:
 		_reproducir("idle", false)
  
 
-# Emite `impacto` cuando la animacion de ataque llega al momento del golpe.
+# Aplica el golpe al jugador en el fotograma de contacto de cada animación.
 func _vigilar_impacto() -> void:
 	if anim == null or not anim.is_playing():
 		_anim_prev = ""
@@ -572,27 +556,24 @@ func _vigilar_impacto() -> void:
 	var nombre := String(anim.current_animation)
 	var pos := anim.current_animation_position
 	if nombre == _anim_prev and IMPACTOS.has(nombre):
-		var t: float = IMPACTOS[nombre]
-		if _pos_prev < t and pos >= t:
-			var cantidad := danio if nombre == "atacar" else danio * 2
-			impacto.emit(nombre, cantidad)
-			_resolver_impacto(nombre, cantidad)
+			var t: float = IMPACTOS[nombre]
+			if _pos_prev < t and pos >= t:
+				var cantidad := danio * 2 if nombre == "golpe_fuerte" else danio
+				_resolver_impacto(cantidad)
 	_anim_prev = nombre
 	_pos_prev = pos
  
 
-func _resolver_impacto(accion: String, cantidad: int) -> void:
+func _resolver_impacto(cantidad: int) -> void:
 	var jugador := get_tree().get_first_node_in_group("jugador") as Node3D
 	if jugador == null or muerto or aturdido or not _hay_linea_de_vision(jugador):
 		return
  
 	var dif: Vector3 = jugador.global_position - global_position
 	if Vector2(dif.x, dif.z).length() > alcance_ataque or absf(dif.y) > 2.5:
-		print("    el golpe no alcanza al jugador")
 		return
  
 	if _parry_activo(jugador):
-		print("    ¡parry! desvia el ", accion)
 		aturdir()
 		# Usa el mismo choque sonoro y contragolpe que los demás enemigos.
 		var parry = jugador.get_node_or_null("Parry")
@@ -640,4 +621,4 @@ func _mirar_al_jugador() -> void:
 	dir.y = 0.0
 	if dir.length() > 0.1:
 		var objetivo := atan2(dir.x, dir.z)
-		modelo.global_rotation.y = lerp_angle(modelo.global_rotation.y, objetivo, 0.18)
+		modelo.global_rotation.y = lerp_angle(modelo.global_rotation.y, objetivo, minf(1.0, 8.0 * get_physics_process_delta_time()))

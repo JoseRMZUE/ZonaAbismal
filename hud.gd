@@ -11,17 +11,24 @@ const VIOLETA = [Color("#B7A6F0"), Color("#7C68B8"), Color("#5B4B8A"), Color("#4
 const PISTA_ROJA = Color("#2A1018")
 const PISTA_VIOLETA = Color("#1F1830")
 
-# Letras y números de 3x5 puntos (pixel art, como los de la imagen).
+# Letras y números de 3x5 puntos: se conserva la tipografía pixel-art original.
+# El mapa incluye el alfabeto completo para que ningún carácter quede vacío.
 const FUENTE = {
 	"0": "111101101101111", "1": "010110010010111", "2": "111001111100111",
 	"3": "111001111001111", "4": "101101111001001", "5": "111100111001111",
 	"6": "111100111101111", "7": "111001010010010", "8": "111101111101111",
 	"9": "111101111001111", "/": "001001010100100", "-": "000000111000000",
-	"A": "010101111101101", "C": "011100100100011", "D": "110101101101110",
-	"E": "111100110100111", "F": "111100110100100", "I": "111010010010111",
-	"L": "100100100100111", "N": "101111111101101", "O": "010101101101010",
-	"R": "110101110101101", "S": "011100010001110", "T": "111010010010010",
-	"V": "101101101101010", "Z": "111001010100111", "!": "010010010000010",
+	"+": "000010111010000", ".": "000000000000010", ":": "000010000000010",
+	"?": "111001010000010", "!": "010010010000010",
+	"A": "010101111101101", "B": "110101110101110", "C": "011100100100011",
+	"D": "110101101101110", "E": "111100110100111", "F": "111100110100100",
+	"G": "011100101101011", "H": "101101111101101", "I": "111010010010111",
+	"J": "001001001101010", "K": "101101110101101", "L": "100100100100111",
+	"M": "101111111101101", "N": "101111111101101", "O": "010101101101010",
+	"P": "110101111100100", "Q": "010101101111011", "R": "110101111101101",
+	"S": "011100010001110", "T": "111010010010010", "U": "101101101101111",
+	"V": "101101101101010", "W": "101101111111101", "X": "101101010101101",
+	"Y": "101101010010010", "Z": "111001010100111",
 	" ": "000000000000000",
 }
 
@@ -31,6 +38,14 @@ var jugador = null
 var salud = null
 var parry = null
 var interactuar = null
+var jefe = null
+var vida_jefe_mostrada: float = 0.0
+var vida_jefe_maxima: int = 1
+var vida_jefe_previa: int = -1
+var destello_jefe: float = 0.0
+var aviso_jefe_texto: String = ""
+var aviso_jefe_t: float = 0.0
+var aviso_jefe_total: float = 0.0
 
 var p = 3                       # tamaño de un "punto" de pixel art en pantalla
 var t = 0.0
@@ -83,6 +98,13 @@ func _conectar():
 		salud = jugador.get_node_or_null("Salud")
 		parry = jugador.get_node_or_null("Parry")
 		interactuar = jugador.get_node_or_null("Interactuar")
+	jefe = get_parent().get_node_or_null("Jefe")
+	if jefe != null and "vida" in jefe:
+		vida_jefe_maxima = maxi(int(jefe.vida), 1)
+		vida_jefe_mostrada = float(jefe.vida)
+		vida_jefe_previa = int(jefe.vida)
+		if jefe.has_signal("jefe_ataque_inminente"):
+			jefe.jefe_ataque_inminente.connect(_al_aviso_jefe)
 	if salud != null:
 		vida_mostrada = float(salud.vida)
 	if partida != null:
@@ -93,6 +115,19 @@ func _conectar():
 		partida.zona_terminada.connect(_zona_terminada)
 		_conectar_puertas()
 		_abrir_inicio()
+
+
+func _al_aviso_jefe(tipo: String, duracion: float) -> void:
+	if jefe == null or not is_instance_valid(jefe) or jefe.muerto:
+		return
+	if tipo == "golpe_fuerte":
+		aviso_jefe_texto = "GOLPE FUERTE"
+	elif tipo == "zarpazo":
+		aviso_jefe_texto = "ZARPAZO"
+	else:
+		aviso_jefe_texto = "GOLPE INMINENTE"
+	aviso_jefe_total = maxf(duracion, 0.1)
+	aviso_jefe_t = aviso_jefe_total
 
 
 # ---------------------------------------------------------------------------
@@ -266,6 +301,7 @@ func _process(delta):
 	if inicio_visible:
 		inicio_t += delta
 	aviso_t = maxf(aviso_t - delta, 0.0)
+	aviso_jefe_t = maxf(aviso_jefe_t - delta, 0.0)
 	if pausa_visible:
 		pausa_t += delta
 	for d in puertas:
@@ -274,6 +310,13 @@ func _process(delta):
 	_vigilar_avisos_parry()
 	if salud != null and is_instance_valid(salud):
 		vida_mostrada = move_toward(vida_mostrada, float(salud.vida), delta * 6.0)
+	if jefe != null and is_instance_valid(jefe) and "vida" in jefe:
+		var vida_actual_jefe := int(jefe.vida)
+		if vida_jefe_previa >= 0 and vida_actual_jefe < vida_jefe_previa:
+			destello_jefe = 0.28
+		vida_jefe_previa = vida_actual_jefe
+		vida_jefe_mostrada = move_toward(vida_jefe_mostrada, float(vida_actual_jefe), delta * 32.0)
+	destello_jefe = maxf(destello_jefe - delta, 0.0)
 	if parry != null and is_instance_valid(parry):
 		fervor_mostrado = move_toward(fervor_mostrado, float(parry.fervor), delta * 80.0)
 	if partida != null:
@@ -294,19 +337,41 @@ func _r(x, y, w, h, color):
 
 
 func _texto_px(s, x, y, color):
-	# devuelve el ancho dibujado en puntos
+	# Normaliza acentos para conservar el mismo glifo pixel-art sin dejar
+	# caracteres desconocidos en blanco.
+	var texto := String(s).to_upper()
+	texto = texto.replace("¿", "?").replace("¡", "!")
 	var cx = x
-	for ch in s:
-		var patron = FUENTE.get(ch, FUENTE[" "])
+	for ch in texto:
+		var caracter_original := ch
+		var base := ch
+		if ch == "Á" or ch == "À" or ch == "Â": base = "A"
+		elif ch == "É" or ch == "È" or ch == "Ê": base = "E"
+		elif ch == "Í" or ch == "Ì" or ch == "Î": base = "I"
+		elif ch == "Ó" or ch == "Ò" or ch == "Ô": base = "O"
+		elif ch == "Ú" or ch == "Ù" or ch == "Û" or ch == "Ü": base = "U"
+		elif ch == "Ñ": base = "N"
+		var patron = FUENTE.get(base, FUENTE["?"])
+		for i in range(15):
+			if patron[i] == "1":
+				# Sombra pixelada para separar el glifo sin cambiar su forma.
+				_r(cx + (i % 3) + 1, y + floori(i / 3.0) + 1, 1, 1, NEGRO)
 		for i in range(15):
 			if patron[i] == "1":
 				_r(cx + (i % 3), y + floori(i / 3.0), 1, 1, color)
+		# Acentos y Ñ son parte del mismo alfabeto: se forman con píxeles.
+		if caracter_original == "Ñ":
+			_r(cx, y - 1, 1, 1, color)
+			_r(cx + 1, y - 2, 1, 1, color)
+		elif caracter_original in ["Á", "À", "Â", "É", "È", "Ê", "Í", "Ì", "Î", "Ó", "Ò", "Ô", "Ú", "Ù", "Û", "Ü"]:
+			_r(cx + 1, y - 1, 1, 1, color)
 		cx += 4
 	return cx - x
 
 
 func _ancho_px(s):
-	return s.length() * 4 - 1
+	var texto := String(s).to_upper()
+	return texto.length() * 4 - 1
 
 
 # Hexágono con las puntas a los lados, como el marco de la imagen.
@@ -354,6 +419,97 @@ func _barra(x, y, w, h, fraccion, colores, pista, segmentos, texto, etiqueta, br
 	_alas(x, y, h)
 
 
+func _barra_vida_jefe(wu, vp, fuente):
+	if jefe == null or not is_instance_valid(jefe):
+		return
+	if not ("jugador_en_sala" in jefe) or not jefe.jugador_en_sala or jefe.muerto:
+		return
+	var ancho = mini(190, wu - 32)
+	if ancho <= 0:
+		return
+	var x = (wu - ancho) / 2
+	# Barra de jefe en la parte inferior, siempre centrada en la pantalla.
+	# Se deja margen para que la placa y el orbe no queden pegados al borde.
+	var y = floori(vp.y / float(p)) - 28
+	var vida_actual = clampi(int(round(vida_jefe_mostrada)), 0, vida_jefe_maxima)
+	var fraccion = clampf(vida_jefe_mostrada / float(vida_jefe_maxima), 0.0, 1.0)
+
+	# Mismo marco hexagonal y volumen que la barra de VIDA del personaje.
+	var h = 11
+	_hexagono(x, y, ancho, h, HUESO)
+	_r(x + 5, y + h - 1, ancho - 10, 1, HUESO_SOMBRA)
+	if destello_jefe > 0.0:
+		_hexagono(x, y, ancho, h, HUESO.lerp(ORO_CLARO, destello_jefe / 0.28))
+	_hexagono(x + 1, y + 1, ancho - 2, h - 2, NEGRO)
+	var ix = x + 6
+	var iw = ancho - 12
+	var iy = y + 3
+	var filas = h - 6
+	_r(ix, iy, iw, filas, PISTA_ROJA)
+	var lleno = int(round(iw * fraccion))
+	var pulso_critico = 0.0
+	if fraccion <= 0.25:
+		pulso_critico = 0.18 + 0.18 * (0.5 + 0.5 * sin(t * 7.0))
+	var rojo = ROJO[0].lerp(Color("#FF7166"), pulso_critico)
+	for f in range(filas):
+		_r(ix, iy + f, lleno, 1, rojo.lerp(ROJO[1], float(f) / maxf(filas - 1, 1)))
+	_r(ix, iy, lleno, 1, HUESO.lerp(Color("#FF9A83"), 0.35))
+	# Diez tramos hacen legible el avance de la pelea sin competir con la vida.
+	for segmento in range(1, 10):
+		_r(ix + int(iw * segmento / 10.0), iy, 1, filas, NEGRO)
+
+	# Placa inferior idéntica a la del personaje, con título y valor actual.
+	var py = y + h
+	for r in range(8):
+		_r(x + 8, py + r, ancho - 16 - r, 1, FONDO)
+	_r(x + 8, py + 7, ancho - 16, 1, HUESO_SOMBRA)
+	_texto_px("THE FALLEN", x + 11, py + 1, HUESO)
+	var valor = str(vida_actual) + "/" + str(vida_jefe_maxima)
+	_texto_px(valor, x + ancho - _ancho_px(valor) - 11, py + 1, ORO_CLARO)
+	# Alas y orbe: el jefe comparte la familia visual del HUD, pero conserva rojo.
+	_alas(x, y, h)
+
+
+func _aviso_ataque_jefe(wu, vp):
+	if aviso_jefe_t <= 0.0 or aviso_jefe_texto == "":
+		return
+	if jefe == null or not is_instance_valid(jefe) or not jefe.jugador_en_sala or jefe.muerto:
+		return
+	var ancho_texto = _ancho_px(aviso_jefe_texto)
+	var ancho = ancho_texto + 38
+	var x = (wu - ancho) / 2
+	# Zona superior central, separada de la barra de vida del jefe.
+	var y = 38
+	var intensidad = 0.72 + 0.28 * sin(t * 14.0)
+	var borde = Color("#FF4438").lerp(ORO_CLARO, intensidad)
+	_r(x - 2, y - 3, ancho + 4, 11, NEGRO)
+	_r(x - 1, y - 2, ancho + 2, 9, borde)
+	_r(x, y - 1, ancho, 7, Color("#3A1720"))
+	# Franjas de peligro en la base del panel.
+	for franja in range(0, ancho, 6):
+		if int(franja / 6) % 2 == 0:
+			_r(x + franja, y + 6, 4, 1, ORO_CLARO)
+	_icono_peligro(x + 3, y - 1, borde)
+	_icono_peligro(x + ancho - 12, y - 1, borde)
+	_texto_px(aviso_jefe_texto, x + 15, y + 1, HUESO)
+
+
+func _icono_peligro(x, y, color):
+	var puntos = PackedVector2Array([
+		Vector2((x + 5) * p, (y - 1) * p),
+		Vector2((x + 11) * p, (y + 7) * p),
+		Vector2((x - 1) * p, (y + 7) * p)
+	])
+	lienzo.draw_colored_polygon(puntos, color)
+	var interior = PackedVector2Array([
+		Vector2((x + 5) * p, (y + 1) * p),
+		Vector2((x + 8) * p, (y + 6) * p),
+		Vector2((x + 2) * p, (y + 6) * p)
+	])
+	lienzo.draw_colored_polygon(interior, Color("#4A1720"))
+	_texto_px("!", x + 3, y + 2, ORO_CLARO)
+
+
 func _alas(x, y, h):
 	var cx = x + 1.0
 	var cy = y + h / 2.0
@@ -379,6 +535,8 @@ func _dibujar():
 	var vp = get_viewport().get_visible_rect().size
 	var wu = int(vp.x / p)
 	var fuente = ThemeDB.fallback_font
+	_barra_vida_jefe(wu, vp, fuente)
+	_aviso_ataque_jefe(wu, vp)
 
 	# --- vida y fervor (arriba a la izquierda) -------------------------------
 	var vida = 0
