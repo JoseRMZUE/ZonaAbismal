@@ -8,7 +8,7 @@ extends Area3D
 @export var desfase = 0.0          # para que varias trampas no suenen a la vez
 @export var danio = 3
 @export var ancho = 1.3
-@export var alto = 3.0
+@export var alto = 5.9             # de piso a techo en el pasillo (13.26 - 7.33)
 @export var empuje = 6.0           # cuánto lo lanza hacia un lado al quemarlo
 @export var distancia_vfx = 30.0   # solo se ven los efectos si el jugador está cerca
 
@@ -53,7 +53,7 @@ func _cambiar(nueva):
 	if nueva == Fase.AVISO:
 		_quemado = false
 		if _cerca():
-			Vfx.trampa_aviso(self, global_position, ancho, aviso)
+			Vfx.trampa_aviso(self, global_position, ancho, aviso, alto)
 	elif nueva == Fase.FUEGO:
 		if _cerca():
 			Vfx.trampa_llamas(self, global_position, ancho, alto, activa)

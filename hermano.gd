@@ -11,7 +11,7 @@ enum Estado { PATRULLAR, ESPERAR, RUGIR, PERSEGUIR, ATACAR, BUSCAR, ATURDIDO, MU
 @export var rango_perder = 8.0
 @export var tiempo_busqueda = 2.0
 @export var vida = 4
-@export var fervor_al_morir = 15   # fervor que gana el jugador al derrotarlo
+@export var fervor_al_morir = 10   # fervor que gana el jugador al derrotarlo
 # Golpe real (agregado por el equipo): ataca cada 1.5 s como el Acólito
 # del concepto y pega solo cuando el brazo llega, no al tocarlo.
 @export var cadencia_golpe = 1.5

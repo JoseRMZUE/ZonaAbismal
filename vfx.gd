@@ -651,14 +651,21 @@ static func fervor(desde: Node, posicion: Vector3) -> void:
 # Trampas de fuego del suelo (la galería nueva)
 # ---------------------------------------------------------------------------
 
-# Columna de llamas que sube del suelo: ancha abajo, fina arriba, con lenguas que
-# corren hacia arriba. "altura" (0 a 1) la hace crecer; "alfa" la apaga.
+# Columna de fuego de piso a techo. Todo se mide en metros (ancho_m, alto_m) para que
+# las lenguas tengan el mismo tamaño aunque la columna sea alta: ancha y brillante
+# abajo, con lenguas que se desgarran y suben, y al llegar al techo se abre y se apaga.
+# "altura" (0 a 1) la hace crecer, "alfa" la apaga, "fondo" (0 o 1) la vuelve la capa
+# de atrás (más roja y más ancha).
 const SHADER_COLUMNA = """
 shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
 uniform float alfa = 1.0;
 uniform float altura = 1.0;
 uniform float intensidad = 1.8;
+uniform float ancho_m = 2.0;
+uniform float alto_m = 6.0;
+uniform float semilla = 0.0;
+uniform float fondo = 0.0;
 float azar(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
@@ -671,7 +678,7 @@ float ruido(vec2 p) {
 float fbm(vec2 p) {
 	float v = 0.0;
 	float a = 0.55;
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 5; i++) {
 		v += a * ruido(p);
 		p = p * 2.03 + vec2(3.1, 5.7);
 		a *= 0.5;
@@ -679,27 +686,105 @@ float fbm(vec2 p) {
 	return v;
 }
 void fragment() {
+	float t = TIME + semilla;
 	float x = (UV.x - 0.5) * 2.0;
-	float h = 1.0 - UV.y;                       // 0 en el suelo, 1 arriba
-	float y = h / max(altura, 0.05);
-	float n = fbm(vec2(x * 2.6, y * 2.4 - TIME * 5.5));
-	float ancho = mix(0.8, 0.1, pow(clamp(y, 0.0, 1.0), 0.75)) * (0.7 + 0.6 * n);
-	float cuerpo = smoothstep(ancho, ancho * 0.3, abs(x)) * smoothstep(1.0, 0.6, y) * step(h, altura);
-	float calor = cuerpo * (1.35 - 0.85 * y + 0.5 * n);
-	vec3 c = mix(vec3(0.5, 0.05, 0.0), vec3(1.0, 0.35, 0.03), smoothstep(0.1, 0.55, calor));
-	c = mix(c, vec3(1.0, 0.8, 0.25), smoothstep(0.55, 0.95, calor));
-	c = mix(c, vec3(1.0, 0.97, 0.85), smoothstep(1.0, 1.35, calor));
-	ALBEDO = c * intensidad;
-	ALPHA = clamp(cuerpo * 1.5, 0.0, 1.0) * alfa;
+	float h = 1.0 - UV.y;                          // 0 en el suelo, 1 en el techo
+	float hm = h * alto_m;                         // altura en metros
+	float y = clamp(h / max(altura, 0.05), 0.0, 1.2);
+	// el aire caliente la va torciendo, más cuanto más arriba
+	float torcer = (fbm(vec2(hm * 0.5 - t * 2.0, semilla * 5.0 + 1.0)) - 0.5) * 1.1 * smoothstep(0.0, 0.9, y);
+	float xx = x + torcer;
+	// forma: ancha en la base, más fina arriba, y se abre al pegar con el techo
+	float ancho_f = mix(0.95, 0.5, smoothstep(0.0, 0.85, y));
+	ancho_f += 0.9 * smoothstep(0.9, 1.0, h) * step(0.99, altura);
+	float n = fbm(vec2(xx * ancho_m * 1.3, hm * 0.8 - t * 4.2));
+	float n2 = fbm(vec2(xx * ancho_m * 3.0 + 7.0, hm * 1.7 - t * 7.5));
+	float borde = ancho_f * (0.55 + 0.9 * n);
+	float cuerpo = smoothstep(borde, borde * 0.2, abs(xx));
+	// la punta se deshace en lenguas sueltas
+	cuerpo *= smoothstep(1.12, 0.62, y + (n2 - 0.5) * 0.55);
+	cuerpo *= step(h, altura);
+	// brasa viva en la base (charco de fuego en el piso)
+	float charco = smoothstep(0.45, 0.0, hm) * smoothstep(1.0, 0.25, abs(x));
+	float calor = cuerpo * (1.55 - 1.0 * smoothstep(0.0, 1.0, y) + 0.55 * n2) + charco * 0.8;
+	vec3 c = mix(vec3(0.42, 0.03, 0.0), vec3(1.0, 0.33, 0.03), smoothstep(0.1, 0.55, calor));
+	c = mix(c, vec3(1.0, 0.78, 0.22), smoothstep(0.55, 1.0, calor));
+	c = mix(c, vec3(1.0, 0.97, 0.85), smoothstep(1.05, 1.45, calor));
+	c = mix(c, c * vec3(1.0, 0.5, 0.35), fondo);
+	ALBEDO = c * intensidad * mix(1.0, 0.55, fondo);
+	ALPHA = clamp(cuerpo * 1.5 + charco * 0.6, 0.0, 1.0) * alfa * mix(1.0, 0.7, fondo);
 }
 """
 
 static var _shader_columna: Shader = null
 
 
-# Aviso de la trampa: una grieta del suelo se pone al rojo vivo y saltan brasas.
-# Dura "segundos" y se borra sola.
-static func trampa_aviso(desde: Node, pos: Vector3, ancho: float, segundos: float) -> Node3D:
+static func _material_columna(ancho: float, alto: float, semilla: float, fondo: float, intensidad: float, altura: float) -> ShaderMaterial:
+	if _shader_columna == null:
+		_shader_columna = Shader.new()
+		_shader_columna.code = SHADER_COLUMNA
+	var material = ShaderMaterial.new()
+	material.shader = _shader_columna
+	material.set_shader_parameter("ancho_m", ancho)
+	material.set_shader_parameter("alto_m", alto)
+	material.set_shader_parameter("semilla", semilla)
+	material.set_shader_parameter("fondo", fondo)
+	material.set_shader_parameter("intensidad", intensidad)
+	material.set_shader_parameter("altura", altura)
+	material.set_shader_parameter("alfa", 1.0)
+	return material
+
+
+static func _capa_columna(raiz: Node3D, ancho: float, alto: float, material: ShaderMaterial, z: float) -> void:
+	var cuadro = QuadMesh.new()
+	cuadro.size = Vector2(ancho, alto)
+	var malla = MeshInstance3D.new()
+	malla.mesh = cuadro
+	malla.material_override = material
+	malla.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	malla.position = Vector3(0.0, alto * 0.5, z)
+	raiz.add_child(malla)
+
+
+static func _brasas(raiz: Node3D, cantidad: int, vida: float, v_min: float, v_max: float, ancho: float, local: bool) -> CPUParticles3D:
+	var brasas = CPUParticles3D.new()
+	brasas.local_coords = local
+	brasas.amount = cantidad
+	brasas.lifetime = vida
+	brasas.direction = Vector3.UP
+	brasas.spread = 20.0
+	brasas.initial_velocity_min = v_min
+	brasas.initial_velocity_max = v_max
+	brasas.gravity = Vector3(0, -1.0, 0)
+	brasas.scale_amount_min = 0.05
+	brasas.scale_amount_max = 0.16
+	brasas.scale_amount_curve = _curva(1.0, 0.1)
+	brasas.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	brasas.emission_box_extents = Vector3(ancho * 0.4, 0.05, 0.1)
+	var malla = QuadMesh.new()
+	malla.size = Vector2(1.0, 1.0)
+	var mat = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.billboard_keep_scale = true
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = _textura_suave()
+	malla.material = mat
+	brasas.mesh = malla
+	var degradado = Gradient.new()
+	degradado.colors = PackedColorArray([Color(1.0, 0.8, 0.3, 1.0), Color(1.0, 0.22, 0.02, 0.0)])
+	brasas.color_ramp = degradado
+	raiz.add_child(brasas)
+	brasas.emitting = true
+	return brasas
+
+
+# Aviso de la trampa: la grieta se pone al rojo vivo, saltan brasas y asoman llamitas
+# bajas que van creciendo. Dura "segundos" y se borra sola.
+static func trampa_aviso(desde: Node, pos: Vector3, ancho: float, segundos: float, alto: float = 3.0) -> Node3D:
 	var escena = _escena(desde)
 	if escena == null:
 		return null
@@ -721,6 +806,8 @@ static func trampa_aviso(desde: Node, pos: Vector3, ancho: float, segundos: floa
 	grieta.position = Vector3(0.0, 0.18, 0.0)
 	grieta.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	raiz.add_child(grieta)
+	var llamitas = _material_columna(ancho, alto, 1.7, 0.0, 1.5, 0.04)
+	_capa_columna(raiz, ancho * 1.9, alto, llamitas, 0.02)
 	var luz = OmniLight3D.new()
 	luz.light_color = Color(1.0, 0.4, 0.1)
 	luz.light_energy = 0.0
@@ -728,115 +815,50 @@ static func trampa_aviso(desde: Node, pos: Vector3, ancho: float, segundos: floa
 	luz.shadow_enabled = false
 	luz.position = Vector3(0.0, 0.6, 0.6)
 	raiz.add_child(luz)
-	var brasas = CPUParticles3D.new()
-	brasas.local_coords = true
-	brasas.amount = 14
-	brasas.lifetime = 0.7
-	brasas.direction = Vector3.UP
-	brasas.spread = 22.0
-	brasas.initial_velocity_min = 0.6
-	brasas.initial_velocity_max = 1.8
-	brasas.gravity = Vector3(0, 0.6, 0)
-	brasas.scale_amount_min = 0.06
-	brasas.scale_amount_max = 0.14
-	brasas.scale_amount_curve = _curva(1.0, 0.1)
-	brasas.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	brasas.emission_box_extents = Vector3(ancho * 0.5, 0.05, 0.1)
-	var malla = QuadMesh.new()
-	malla.size = Vector2(1.0, 1.0)
-	var mat_brasa = StandardMaterial3D.new()
-	mat_brasa.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat_brasa.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat_brasa.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat_brasa.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat_brasa.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat_brasa.billboard_keep_scale = true
-	mat_brasa.vertex_color_use_as_albedo = true
-	mat_brasa.albedo_texture = _textura_suave()
-	malla.material = mat_brasa
-	brasas.mesh = malla
-	var degradado = Gradient.new()
-	degradado.colors = PackedColorArray([Color(1.0, 0.7, 0.2, 1.0), Color(1.0, 0.2, 0.02, 0.0)])
-	brasas.color_ramp = degradado
-	raiz.add_child(brasas)
-	brasas.emitting = true
+	_brasas(raiz, 18, 0.8, 0.6, 2.2, ancho, true)
 	var tween = raiz.create_tween().set_parallel(true)
 	tween.tween_property(material, "albedo_color:a", 1.0, segundos).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.tween_property(luz, "light_energy", 2.4, segundos).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_property(luz, "light_energy", 2.6, segundos).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_method(func(v): llamitas.set_shader_parameter("altura", v), 0.04, 0.17, segundos).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.chain().tween_callback(raiz.queue_free)
 	return raiz
 
 
-# La erupción: una columna de llamas que sube del suelo, brasas y un temblor corto.
+# La erupción: una columna de fuego de piso a techo (dos capas para dar profundidad),
+# un charco brillante en el suelo, lluvia de brasas, luz que baila y un temblor corto.
 static func trampa_llamas(desde: Node, pos: Vector3, ancho: float, alto: float, segundos: float) -> Node3D:
 	var escena = _escena(desde)
 	if escena == null:
 		return null
-	if _shader_columna == null:
-		_shader_columna = Shader.new()
-		_shader_columna.code = SHADER_COLUMNA
 	var raiz = Node3D.new()
 	escena.add_child(raiz)
 	raiz.global_position = pos + Vector3(0.0, 0.0, Z_FRENTE)
-	var cuadro = QuadMesh.new()
-	cuadro.size = Vector2(ancho * 1.9, alto)
-	var material = ShaderMaterial.new()
-	material.shader = _shader_columna
-	material.set_shader_parameter("altura", 0.05)
-	material.set_shader_parameter("alfa", 1.0)
-	var malla = MeshInstance3D.new()
-	malla.mesh = cuadro
-	malla.material_override = material
-	malla.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	malla.position = Vector3(0.0, alto * 0.5, 0.0)
-	raiz.add_child(malla)
+	var atras = _material_columna(ancho, alto, 3.7, 1.0, 1.6, 0.05)
+	var frente = _material_columna(ancho, alto, 0.0, 0.0, 1.9, 0.05)
+	_capa_columna(raiz, ancho * 2.9, alto, atras, -0.05)
+	_capa_columna(raiz, ancho * 2.1, alto, frente, 0.05)
 	var luz = OmniLight3D.new()
 	luz.light_color = Color(1.0, 0.5, 0.15)
-	luz.light_energy = 4.5
-	luz.omni_range = 6.5
+	luz.light_energy = 5.5
+	luz.omni_range = maxf(7.0, alto * 1.3)
 	luz.shadow_enabled = false
-	luz.position = Vector3(0.0, alto * 0.4, 0.8)
+	luz.position = Vector3(0.0, alto * 0.35, 0.9)
 	raiz.add_child(luz)
-	var chispas = CPUParticles3D.new()
-	chispas.local_coords = false
-	chispas.amount = 40
-	chispas.lifetime = 0.8
-	chispas.direction = Vector3.UP
-	chispas.spread = 28.0
-	chispas.initial_velocity_min = 2.5
-	chispas.initial_velocity_max = 7.0
-	chispas.gravity = Vector3(0, -3.0, 0)
-	chispas.scale_amount_min = 0.07
-	chispas.scale_amount_max = 0.18
-	chispas.scale_amount_curve = _curva(1.0, 0.1)
-	chispas.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	chispas.emission_box_extents = Vector3(ancho * 0.4, 0.05, 0.1)
-	var malla_chispa = QuadMesh.new()
-	malla_chispa.size = Vector2(1.0, 1.0)
-	var mat_chispa = StandardMaterial3D.new()
-	mat_chispa.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat_chispa.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat_chispa.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat_chispa.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat_chispa.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat_chispa.billboard_keep_scale = true
-	mat_chispa.vertex_color_use_as_albedo = true
-	mat_chispa.albedo_texture = _textura_suave()
-	malla_chispa.material = mat_chispa
-	chispas.mesh = malla_chispa
-	var degradado = Gradient.new()
-	degradado.colors = PackedColorArray([Color(1.0, 0.85, 0.35, 1.0), Color(1.0, 0.25, 0.02, 0.0)])
-	chispas.color_ramp = degradado
-	raiz.add_child(chispas)
-	chispas.emitting = true
-	sacudir(desde, 0.05, 0.18)
+	var chispas = _brasas(raiz, 70, 1.0, 2.5, alto * 1.5, ancho, false)
+	sacudir(desde, 0.07, 0.22)
+	var crecer = 0.18
 	var tween = raiz.create_tween()
-	tween.tween_method(func(v): material.set_shader_parameter("altura", v), 0.05, 1.0, 0.16)
-	tween.tween_interval(maxf(segundos - 0.45, 0.05))
-	tween.tween_method(func(v): material.set_shader_parameter("alfa", v), 1.0, 0.0, 0.3)
+	tween.tween_method(func(v) -> void:
+		atras.set_shader_parameter("altura", v)
+		frente.set_shader_parameter("altura", v), 0.05, 1.0, crecer)
+	tween.parallel().tween_property(luz, "light_energy", 6.5, crecer)
+	tween.tween_interval(maxf(segundos - crecer - 0.3, 0.05))
+	tween.tween_method(func(v) -> void:
+		atras.set_shader_parameter("alfa", v)
+		frente.set_shader_parameter("alfa", v), 1.0, 0.0, 0.3)
 	tween.parallel().tween_property(luz, "light_energy", 0.0, 0.3)
 	tween.tween_callback(func() -> void: chispas.emitting = false)
-	tween.tween_interval(0.8)
+	tween.tween_interval(1.0)
 	tween.tween_callback(raiz.queue_free)
 	return raiz
 
