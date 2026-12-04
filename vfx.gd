@@ -10,6 +10,7 @@ extends RefCounted
 #     Vfx.muerte(self, punto, escala)        el cuerpo se deshace en ceniza y brasas
 #     Vfx.aterrizaje(self, pies, fuerza)     polvo a los lados al caer
 #     Vfx.paso(self, pies, lado)             polvito al correr
+#     Vfx.fervor(self, pos)                  motas violeta al ganar fervor
 #     Vfx.salto(self, pies)                  polvo al despegar
 #     Vfx.onda_suelo(self, pies, radio)      onda del jefe al caer al suelo
 #     Vfx.rugido(self, pies)                 polvo y temblor del rugido del jefe
@@ -627,6 +628,21 @@ static func _rafaga_rocas(escena: Node, sitio: Vector3, radio: float) -> void:
 	escena.add_child(emisor)
 	emisor.global_position = sitio
 	emisor.emitting = true
+
+
+# El enemigo cae y su fervor sube hacia el jugador: motas violeta que se elevan
+# y un anillo suave (el mismo violeta de la barra de fervor del HUD).
+static func fervor(desde: Node, posicion: Vector3) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	var sitio = posicion + Vector3(0.0, 0.0, Z_FRENTE)
+	_rafaga(escena, sitio, {
+		"cantidad": 16, "vida": 0.9, "direccion": Vector3.UP, "apertura": 55.0,
+		"v_min": 1.5, "v_max": 4.0, "gravedad": Vector3(0, 2.0, 0), "brillo": true,
+		"tam_min": 0.1, "tam_max": 0.2, "tam_fin": 0.3,
+		"desde_color": Color(0.8, 0.55, 1.0, 1.0), "hasta_color": Color(0.5, 0.2, 0.9, 0.0)})
+	anillo(desde, sitio, Color(0.65, 0.35, 1.0, 0.8), 1.3, 0.45, false, 0.1)
 
 
 # El rugido del jefe: un anillo bajo y polvo que se levanta alrededor de sus pies.

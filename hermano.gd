@@ -11,6 +11,7 @@ enum Estado { PATRULLAR, ESPERAR, RUGIR, PERSEGUIR, ATACAR, BUSCAR, ATURDIDO, MU
 @export var rango_perder = 8.0
 @export var tiempo_busqueda = 2.0
 @export var vida = 4
+@export var fervor_al_morir = 15   # fervor que gana el jugador al derrotarlo
 # Golpe real (agregado por el equipo): ataca cada 1.5 s como el Acólito
 # del concepto y pega solo cuando el brazo llega, no al tocarlo.
 @export var cadencia_golpe = 1.5
@@ -257,6 +258,16 @@ func recibir_golpe(cuanto):
 		# MUERTE: ya no desaparece de una: primero la animación de morir.
 		print(name, " destruida")
 		muerto = true
+		_dar_fervor()
+
+
+# FERVOR: al caer, el jugador gana fervor (la barra violeta del HUD).
+func _dar_fervor():
+	var quien = get_tree().get_first_node_in_group("jugador")
+	var parry = quien.get_node_or_null("Parry") if quien != null else null
+	if parry != null and parry.has_method("ganar_fervor"):
+		parry.ganar_fervor(fervor_al_morir)
+		Vfx.fervor(self, global_position + Vector3(0.0, 1.0, 0.0))
 
 
 # Cada cadencia_golpe s arranca un golpe. La animación arranca aviso_golpe s

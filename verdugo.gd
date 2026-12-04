@@ -13,6 +13,7 @@ enum Estado { ACERCARSE, RUGIR, AVISO, GOLPE, RECARGA, HUIR, ATURDIDO, MUERTO } 
 @export var alcance_golpe = 1.3
 @export var danio = 1
 @export var vida = 4          # NUEVO N3
+@export var fervor_al_morir = 20   # fervor que gana el jugador al derrotarlo
 @export var vida_huida = 1    # NUEVO N3
 @export var mezcla = 0.25     # MUTANTE: segundos de transición entre animaciones
 # MUTANTE: segundo de la animación "ataque" en que la mano llega al frente
@@ -259,6 +260,16 @@ func recibir_golpe(cuanto):
 		# MUERTE: ya no desaparece de una: primero la animación de morir.
 		print(name, " vencido")
 		muerto = true
+		_dar_fervor()
+
+
+# FERVOR: al caer, el jugador gana fervor (la barra violeta del HUD).
+func _dar_fervor():
+	var quien = get_tree().get_first_node_in_group("jugador")
+	var parry = quien.get_node_or_null("Parry") if quien != null else null
+	if parry != null and parry.has_method("ganar_fervor"):
+		parry.ganar_fervor(fervor_al_morir)
+		Vfx.fervor(self, global_position + Vector3(0.0, 1.0, 0.0))
 
 
 # MUTANTE: recibe qué animación poner (caminar o huir).

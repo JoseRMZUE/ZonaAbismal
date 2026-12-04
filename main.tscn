@@ -248,7 +248,7 @@ shape = SubResource("Capsula")
 
 [node name="Parry" type="Node" parent="Personaje" unique_id=1326988459]
 script = ExtResource("3_1bvp3")
-fervor_por_parry = 15
+fervor_por_parry = 10
 
 [node name="Apuntar" type="Node" parent="Personaje" unique_id=182316824]
 script = ExtResource("5_7mycd")

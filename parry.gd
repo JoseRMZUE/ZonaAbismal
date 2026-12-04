@@ -67,16 +67,22 @@ func presionado_hace(segundos: float) -> bool:
 	return false
 
 
+# FERVOR: sube con cada parry exitoso y al derrotar enemigos (tope 100).
+func ganar_fervor(cantidad):
+	var antes = fervor
+	fervor = mini(fervor + int(cantidad), 100)
+	print("fervor: ", fervor, "%")
+	if fervor >= 100 and antes < 100:
+		print("habilidad lista")
+
+
 # PARRY: un enemigo avisa que su golpe fue desviado. Prende el doble daño en
 # apuntar.gd (antes era una casilla manual del Inspector) mientras dure el aturdido.
 # enemigo_pos (opcional): dónde está el enemigo, para que el destello salga
 # a mitad de camino entre los dos, donde chocan las armas.
 func exito(segundos, enemigo_pos = null):
 	print("parry exitoso: doble daño por ", segundos, " s")
-	fervor = mini(fervor + fervor_por_parry, 100)
-	print("fervor: ", fervor, "%")
-	if fervor >= 100:
-		print("habilidad lista")
+	ganar_fervor(fervor_por_parry)
 	# DESTELLO + SONIDO: el choque del parry.
 	var punto = pj.global_position + Vector3(0, 1.1, 0)
 	if enemigo_pos != null:
