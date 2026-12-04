@@ -10,6 +10,11 @@ const ROJO = [Color("#E0856A"), Color("#B8453F"), Color("#B8453F"), Color("#7E2B
 const VIOLETA = [Color("#B7A6F0"), Color("#7C68B8"), Color("#5B4B8A"), Color("#443669"), Color("#443669")]
 const PISTA_ROJA = Color("#2A1018")
 const PISTA_VIOLETA = Color("#1F1830")
+const PISTA_JEFE = Color("#160E17")
+const MARCO_JEFE = Color("#2B2140")
+const MARCO_JEFE_LUZ = Color("#54417F")
+const SEGMENTOS_JEFE = 10
+const NOMBRE_JEFE = "THE FALLEN"
 
 # Letras y números de 3x5 puntos: se conserva la tipografía pixel-art original.
 # El mapa incluye el alfabeto completo para que ningún carácter quede vacío.
@@ -438,55 +443,91 @@ func _barra(x, y, w, h, fraccion, colores, pista, segmentos, texto, etiqueta, br
 	_alas(x, y, h)
 
 
+# Rombo lleno (puntas del marco y adorno central de la barra del jefe).
+func _rombo(cx, cy, radio, color):
+	for r in range(-radio, radio + 1):
+		var medio = radio - absi(r)
+		_r(cx - medio, cy + r, medio * 2 + 1, 1, color)
+
+
+# Barra del jefe: marco oscuro con diez ranuras. Vacía, las ranuras se ven
+# oscuras; con la vida llena, todas se rellenan de rojo. Cada ranura se vacía
+# de derecha a izquierda a medida que el jefe pierde vida.
 func _barra_vida_jefe(wu, vp, fuente):
 	if jefe == null or not is_instance_valid(jefe):
 		return
 	if not ("jugador_en_sala" in jefe) or not jefe.jugador_en_sala or jefe.muerto:
 		return
-	var ancho = mini(190, wu - 32)
-	if ancho <= 0:
+	var ancho = mini(236, wu - 48)
+	if ancho < 120:
 		return
-	var x = (wu - ancho) / 2
-	# Barra de jefe en la parte inferior, siempre centrada en la pantalla.
-	# Se deja margen para que la placa y el orbe no queden pegados al borde.
-	var y = floori(vp.y / float(p)) - 28
+	var alto = 13
+	var x = floori((wu - ancho) / 2.0)
+	var y = floori(vp.y / float(p)) - 32
 	var vida_actual = clampi(int(round(vida_jefe_mostrada)), 0, vida_jefe_maxima)
 	var fraccion = clampf(vida_jefe_mostrada / float(vida_jefe_maxima), 0.0, 1.0)
+	var luz = clampf(destello_jefe / 0.28, 0.0, 1.0)
+	var borde = HUESO.lerp(ORO_CLARO, luz)
+	var cx = x + floori(ancho / 2.0)
 
-	# Mismo marco hexagonal y volumen que la barra de VIDA del personaje.
-	var h = 11
-	_hexagono(x, y, ancho, h, HUESO)
-	_r(x + 5, y + h - 1, ancho - 10, 1, HUESO_SOMBRA)
-	if destello_jefe > 0.0:
-		_hexagono(x, y, ancho, h, HUESO.lerp(ORO_CLARO, destello_jefe / 0.28))
-	_hexagono(x + 1, y + 1, ancho - 2, h - 2, NEGRO)
-	var ix = x + 6
-	var iw = ancho - 12
+	# Marco: contorno negro, cuerpo violeta oscuro y una línea de luz arriba.
+	_r(x + 4, y - 1, ancho - 8, alto + 2, NEGRO)
+	_r(x + 5, y, ancho - 10, alto, MARCO_JEFE)
+	_r(x + 5, y, ancho - 10, 1, MARCO_JEFE_LUZ.lerp(borde, luz))
+	_r(x + 5, y + alto - 1, ancho - 10, 1, NEGRO)
+
+	# Diez ranuras con relleno rojo.
+	var ix = x + 15
+	var iw = ancho - 30
 	var iy = y + 3
-	var filas = h - 6
-	_r(ix, iy, iw, filas, PISTA_ROJA)
-	var lleno = int(round(iw * fraccion))
+	var ih = alto - 6
+	var hueco = 2
+	var anchura_ranura = (iw - hueco * (SEGMENTOS_JEFE - 1)) / float(SEGMENTOS_JEFE)
 	var pulso_critico = 0.0
-	if fraccion <= 0.25:
+	if fraccion <= 0.25 and fraccion > 0.0:
 		pulso_critico = 0.18 + 0.18 * (0.5 + 0.5 * sin(t * 7.0))
 	var rojo = ROJO[0].lerp(Color("#FF7166"), pulso_critico)
-	for f in range(filas):
-		_r(ix, iy + f, lleno, 1, rojo.lerp(ROJO[1], float(f) / maxf(filas - 1, 1)))
-	_r(ix, iy, lleno, 1, HUESO.lerp(Color("#FF9A83"), 0.35))
-	# Diez tramos hacen legible el avance de la pelea sin competir con la vida.
-	for segmento in range(1, 10):
-		_r(ix + int(iw * segmento / 10.0), iy, 1, filas, NEGRO)
+	for i in range(SEGMENTOS_JEFE):
+		var sx = ix + int(round(i * (anchura_ranura + hueco)))
+		var sx2 = ix + int(round(i * (anchura_ranura + hueco) + anchura_ranura))
+		var wr = sx2 - sx
+		_r(sx - 1, iy - 1, wr + 2, ih + 2, NEGRO)
+		_r(sx, iy, wr, ih, PISTA_JEFE)
+		_r(sx, iy + ih - 1, wr, 1, MARCO_JEFE)
+		var parte = clampf(fraccion * SEGMENTOS_JEFE - i, 0.0, 1.0)
+		var lleno = int(round(wr * parte))
+		if lleno > 0:
+			for f in range(ih):
+				_r(sx, iy + f, lleno, 1, rojo.lerp(ROJO[2], float(f) / maxf(ih - 1, 1)))
+			_r(sx, iy, lleno, 1, HUESO.lerp(Color("#FF9A83"), 0.45))
 
-	# Placa inferior idéntica a la del personaje, con título y valor actual.
-	var py = y + h
-	for r in range(8):
-		_r(x + 8, py + r, ancho - 16 - r, 1, FONDO)
-	_r(x + 8, py + 7, ancho - 16, 1, HUESO_SOMBRA)
-	_texto_px("THE FALLEN", x + 11, py + 1, HUESO)
+	# Puntas: rombos de hueso con una gema roja en el centro.
+	for lado in [x + 5, x + ancho - 6]:
+		_rombo(lado, y + 6, 7, NEGRO)
+		_rombo(lado, y + 6, 6, borde)
+		_rombo(lado, y + 6, 4, NEGRO)
+		_rombo(lado, y + 6, 2, ROJO[2])
+		_r(lado, y + 5, 1, 1, Color("#FF9A83"))
+
+	# Adorno central: rombo con gema y dos cuernos curvos que bajan hacia el marco.
+	for k in range(14):
+		var subida = int(round(4.0 * sin(float(k) / 13.0 * PI)))
+		var col = borde if k < 11 else HUESO_SOMBRA
+		for lado_cuerno in [-1, 1]:
+			_r(cx + lado_cuerno * (7 + k), y - 2 - subida, 1, 2, col)
+	_rombo(cx, y - 3, 7, NEGRO)
+	_rombo(cx, y - 3, 6, borde)
+	_rombo(cx, y - 3, 4, NEGRO)
+	_rombo(cx, y - 3, 2, ROJO[1].lerp(ROJO[0], 0.5 + 0.5 * sin(t * 3.0)))
+	_r(cx, y - 4, 1, 1, Color("#FF9A83"))
+
+	# Placa inferior con el nombre y la vida actual.
+	var py = y + alto + 1
+	_r(x + 15, py, ancho - 30, 8, FONDO)
+	_r(x + 15, py + 7, ancho - 30, 1, HUESO_SOMBRA)
+	_texto_px(NOMBRE_JEFE, x + 19, py + 1, HUESO)
 	var valor = str(vida_actual) + "/" + str(vida_jefe_maxima)
-	_texto_px(valor, x + ancho - _ancho_px(valor) - 11, py + 1, ORO_CLARO)
-	# Alas y orbe: el jefe comparte la familia visual del HUD, pero conserva rojo.
-	_alas(x, y, h)
+	_texto_px(valor, x + ancho - 19 - _ancho_px(valor), py + 1, ORO_CLARO)
 
 
 func _aviso_ataque_jefe(wu, vp):
