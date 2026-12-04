@@ -77,6 +77,7 @@ var pausa_t = 0.0
 # Puertas que el HUD señala con una flecha cuando se abren.
 var puertas = []            # [{nodo, cruzada, abierta_t}]
 var doble_previo = false
+var doble_total = 0.0       # duración del daño x3 que dejó el último parry (para la barra)
 
 
 func _ready():
@@ -120,7 +121,12 @@ func _conectar():
 func _al_aviso_jefe(tipo: String, duracion: float) -> void:
 	if jefe == null or not is_instance_valid(jefe) or jefe.muerto:
 		return
-	if tipo == "golpe_fuerte":
+	if tipo == "fin":
+		aviso_jefe_t = 0.0   # el parry desvió el golpe: el aviso ya no aplica
+		return
+	if tipo == "carga":
+		aviso_jefe_texto = "CARGANDO GOLPE FUERTE"
+	elif tipo == "golpe_fuerte":
 		aviso_jefe_texto = "GOLPE FUERTE"
 	elif tipo == "zarpazo":
 		aviso_jefe_texto = "ZARPAZO"
@@ -204,6 +210,18 @@ func _vigilar_avisos_parry():
 		Engine.set_meta("zona_aviso_parry_golpe", true)
 		aviso_tipo = 1
 		aviso_t = 7.0
+
+
+# Mientras dura el daño x3 tras un parry, guarda cuánto duró en total
+# para que la barra del indicador se vacíe de forma proporcional.
+func _vigilar_doble():
+	var apuntar = null
+	if jugador != null and is_instance_valid(jugador):
+		apuntar = jugador.get_node_or_null("Apuntar")
+	if apuntar == null or not ("tras_parry" in apuntar) or not apuntar.tras_parry:
+		doble_total = 0.0
+		return
+	doble_total = maxf(doble_total, float(apuntar.reloj_doble))
 
 
 # El HUD señala las puertas que se abren (flecha dorada) hasta que se cruzan.
@@ -308,6 +326,7 @@ func _process(delta):
 		if is_instance_valid(d.nodo) and d.nodo.abierta and not d.cruzada:
 			d.abierta_t += delta
 	_vigilar_avisos_parry()
+	_vigilar_doble()
 	if salud != null and is_instance_valid(salud):
 		vida_mostrada = move_toward(vida_mostrada, float(salud.vida), delta * 6.0)
 	if jefe != null and is_instance_valid(jefe) and "vida" in jefe:
@@ -494,6 +513,29 @@ func _aviso_ataque_jefe(wu, vp):
 	_texto_px(aviso_jefe_texto, x + 15, y + 1, HUESO)
 
 
+# Después de un parry exitoso: dice CUÁNDO pegar y cuánto tiempo queda de daño x3.
+# La barra se vacía; se apaga sola cuando el golpe x3 conecta o se acaba el tiempo.
+func _indicador_parry(wu):
+	if jugador == null or not is_instance_valid(jugador) or doble_total <= 0.0:
+		return
+	var apuntar = jugador.get_node_or_null("Apuntar")
+	if apuntar == null or not ("tras_parry" in apuntar) or not apuntar.tras_parry:
+		return
+	var fraccion = clampf(float(apuntar.reloj_doble) / doble_total, 0.0, 1.0)
+	var texto = "GOLPEA YA: DAÑO X3"
+	var ancho = _ancho_px(texto) + 12
+	var x = floori((wu - ancho) / 2.0)
+	var y = 54
+	var pulso = 0.5 + 0.5 * sin(t * 12.0)
+	var borde = ORO.lerp(ORO_CLARO, pulso)
+	_r(x - 1, y - 1, ancho + 2, 15, NEGRO)
+	_r(x, y, ancho, 13, borde)
+	_r(x + 1, y + 1, ancho - 2, 11, FONDO)
+	_texto_px(texto, x + 6, y + 2, ORO_CLARO)
+	_r(x + 3, y + 9, ancho - 6, 2, NEGRO)
+	_r(x + 3, y + 9, int(round((ancho - 6) * fraccion)), 2, ORO_CLARO)
+
+
 func _icono_peligro(x, y, color):
 	var puntos = PackedVector2Array([
 		Vector2((x + 5) * p, (y - 1) * p),
@@ -537,6 +579,7 @@ func _dibujar():
 	var fuente = ThemeDB.fallback_font
 	_barra_vida_jefe(wu, vp, fuente)
 	_aviso_ataque_jefe(wu, vp)
+	_indicador_parry(wu)
 
 	# --- vida y fervor (arriba a la izquierda) -------------------------------
 	var vida = 0

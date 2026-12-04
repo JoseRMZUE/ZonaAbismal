@@ -3,6 +3,8 @@ extends Node
 # efecto_objeto.gdshader ENCIMA de todas sus mallas y controla cuánto brilla.
 #   mantener(color): brilla fijo mientras se llame (el aviso del Verdugo).
 #   destello(color): un pulso que se apaga solo (cuando recibe un golpe).
+#   ATURDIDO: mientras el enemigo está aturdido por un parry, brilla dorado
+#   con un pulso suave todo ese tiempo (así se ve cuándo es momento de pegarle).
 # El apagado usa la misma curva exponencial del Taller 4 (SistemaEventos.decaer).
 
 @export var color_aviso = Color(1.0, 0.15, 0.1)   # rojo: "va a pegar"
@@ -13,12 +15,17 @@ extends Node
 var material = null
 var intensidad = 0.0
 var _k_apagado_actual = 10.0
+@export var brillo_aturdido = 0.4                  # fuerza del brillo dorado mientras está aturdido
+var _estados = null   # enum Estado del enemigo (solo el Verdugo lo necesita)
 
 
 func _ready():
 	material = ShaderMaterial.new()
 	material.shader = load("res://efecto_objeto.gdshader")
 	_k_apagado_actual = k_apagado
+	var script_padre = get_parent().get_script()
+	if script_padre != null:
+		_estados = script_padre.get_script_constant_map().get("Estado")
 	# owned = false: las mallas vienen de una escena instanciada (el modelo).
 	for malla in get_parent().find_children("*", "MeshInstance3D", true, false):
 		malla.material_overlay = material
@@ -26,6 +33,12 @@ func _ready():
 
 func _process(delta):
 	intensidad = SistemaEventos.decaer(intensidad, 0.0, _k_apagado_actual, delta)
+	# ATURDIDO: brillo dorado sostenido, salvo que haya un destello más fuerte encima.
+	if _esta_aturdido():
+		var nivel = brillo_aturdido * (0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.009))
+		if intensidad < nivel:
+			material.set_shader_parameter("color_flash", color_parry)
+			intensidad = nivel
 	material.set_shader_parameter("intensidad", intensidad)
 
 
@@ -41,3 +54,15 @@ func destello(color, fuerza = 1.0, duracion = -1.0):
 	# Duración hasta que quede el 5% del brillo inicial. Con -1 conserva
 	# el decaimiento exponencial configurado originalmente para otros actores.
 	_k_apagado_actual = -log(0.05) / duracion if duracion > 0.0 else k_apagado
+
+
+# Hermano y Jefe llevan `aturdido_restante`; el Verdugo usa el estado ATURDIDO.
+func _esta_aturdido():
+	var padre = get_parent()
+	if "muerto" in padre and padre.muerto:
+		return false
+	if "aturdido_restante" in padre:
+		return padre.aturdido_restante > 0.001
+	if _estados != null and "estado" in padre and _estados.has("ATURDIDO"):
+		return padre.estado == _estados["ATURDIDO"]
+	return false

@@ -63,6 +63,7 @@ var persiguiendo: bool = false
 var jugador_en_rango_anterior: bool = false
 var presentacion_activa: bool = false
 var bloqueo_activo: bool = false
+var aviso_rojo_restante: float = 0.0   # brilla en rojo mientras prepara el golpe (como el Verdugo)
 var bloqueo_restante: float = 0.0
 var _ataque_anim_actual: String = "atacar"
 var _ultima_anim_ataque: String = ""
@@ -112,6 +113,11 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_vigilar_impacto()
+	# AVISO: el jefe brilla en rojo todo el tiempo que tarda en llegar el golpe.
+	if aviso_rojo_restante > 0.0:
+		aviso_rojo_restante = maxf(aviso_rojo_restante - delta, 0.0)
+		if efectos != null and not muerto and not aturdido:
+			efectos.mantener(efectos.color_aviso)
 	if bloqueo_restante > 0.0:
 		bloqueo_restante = maxf(bloqueo_restante - delta, 0.0)
 		if bloqueo_restante <= 0.0:
@@ -229,12 +235,14 @@ func jugar_turno() -> void:
 		if accion == Accion.ATACAR or accion == Accion.GOLPE_FUERTE:
 			# Telegráfico previo al golpe: el HUD lo muestra incluso durante combos.
 			var nombre_aviso := _ataque_anim_actual if accion == Accion.ATACAR else "golpe_fuerte"
-			var duracion_aviso := 0.58 if accion == Accion.GOLPE_FUERTE else 0.42
-			if nombre_aviso == "zarpazo" and anim != null and anim.has_animation("zarpazo"):
-				var velocidad_zarpazo := clampf(anim.get_animation("zarpazo").length / ritmo, 0.5, 4.0)
-				velocidad_zarpazo *= maxf(multiplicador_velocidad_zarpazo, 0.1)
-				duracion_aviso = IMPACTOS["zarpazo"] / velocidad_zarpazo
+			# La duración del aviso es el tiempo REAL hasta el contacto: instante
+			# medido en el clip dividido entre la velocidad a la que se reproduce.
+			var duracion_aviso: float = IMPACTOS[nombre_aviso] / _velocidad_clip(nombre_aviso)
+			aviso_rojo_restante = duracion_aviso
 			jefe_ataque_inminente.emit(nombre_aviso, duracion_aviso)
+		elif accion == Accion.CARGAR:
+			# El golpe fuerte llega en el turno siguiente: el HUD avisa desde que carga.
+			jefe_ataque_inminente.emit("carga", ritmo)
 	_animar(accion)
 	match accion:
 		Accion.CARGAR:
@@ -288,6 +296,9 @@ func aturdir() -> void:
 		return
 	aturdido = true
 	aturdido_restante = aturdimiento
+	aviso_rojo_restante = 0.0
+	# Quita del HUD el aviso del golpe que acaba de desviar el parry.
+	jefe_ataque_inminente.emit("fin", 0.0)
 	_mirar_al_jugador()
 	# El destello dorado marca el parry exitoso, como en los demás enemigos.
 	if efectos != null:
@@ -310,7 +321,7 @@ func recibir_golpe(cuanto: int) -> bool:
 		retraso_sonido = jugador_atacante.adelanto_golpe
 	Sonido.reproducir(self, "golpe_recibido", global_position, retraso_sonido)
 	if efectos != null:
-		efectos.destello(efectos.color_aviso, 1.0, duracion_flash_danio)
+		efectos.destello(efectos.color_golpe, 1.0, duracion_flash_danio)
 	if vida <= 0:
 		_morir()
 		return true
@@ -493,14 +504,21 @@ func _actualizar_salto_animado() -> void:
 		velocity.x = 0.0
 		velocity.z = 0.0
 
+# Velocidad a la que se reproduce un clip de ataque (la usan _reproducir y el aviso).
+func _velocidad_clip(nombre: String) -> float:
+	if anim == null or not anim.has_animation(nombre):
+		return 1.0
+	var velocidad := clampf(anim.get_animation(nombre).length / ritmo, 0.5, 4.0)
+	if nombre == "zarpazo":
+		velocidad *= multiplicador_velocidad_zarpazo
+	return velocidad
+
+
 func _reproducir(nombre: String, ajustar: bool = true) -> void:
 	if anim == null or not anim.has_animation(nombre):
 		return
 	if ajustar:
-		var velocidad := clampf(anim.get_animation(nombre).length / ritmo, 0.5, 4.0)
-		if nombre == "zarpazo":
-			velocidad *= multiplicador_velocidad_zarpazo
-		anim.speed_scale = velocidad
+		anim.speed_scale = _velocidad_clip(nombre)
 	elif nombre == "idle" or nombre == "cargado_idle":
 		anim.speed_scale = clampf(1.0 / ritmo, 0.8, 2.5)
 	else:
