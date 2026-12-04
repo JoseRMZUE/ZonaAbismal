@@ -74,6 +74,7 @@ func exito(segundos, enemigo_pos = null):
 		punto -= pj.global_basis.z * 0.7    # sin enemigo: delante del jugador
 	Sonido.reproducir(pj, "parry", punto)
 	Chispas.parry(pj, punto)
+	Vfx.parry_anillo(pj, punto)
 	var apuntar = pj.get_node_or_null("Apuntar")
 	if apuntar != null and apuntar.has_method("activar_doble"):
 		apuntar.activar_doble(segundos)

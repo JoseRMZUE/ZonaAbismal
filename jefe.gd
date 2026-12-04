@@ -248,6 +248,7 @@ func jugar_turno() -> void:
 		Accion.CARGAR:
 			cargado = true
 			Sonido.reproducir(self, "rugido_corto_jefe", global_position)
+			Vfx.rugido(self, global_position)   # VFX: polvo y temblor al rugir
 		Accion.GOLPE_FUERTE:
 			cargado = false
 		Accion.CURARSE:
@@ -344,6 +345,7 @@ func _iniciar_presentacion() -> void:
 	_mirar_al_jugador()
 	_reproducir("furia", false)
 	Sonido.reproducir(self, "rugido_jefe", global_position)
+	Vfx.rugido(self, global_position)       # VFX: polvo y temblor al rugir
 
 
 func _perseguir_jugador(jugador: Node3D, delta: float) -> void:
@@ -383,7 +385,14 @@ func _morir() -> void:
 	jefe_vencido.emit()
  
 	if liberar_al_morir:
-		await get_tree().create_timer(espera_liberar).timeout
+		# VFX: el cuerpo del jefe se calcina el último segundo y medio...
+		await get_tree().create_timer(maxf(espera_liberar - 1.5, 0.1)).timeout
+		if efectos != null and is_inside_tree():
+			efectos.quemar(1.5)
+		await get_tree().create_timer(1.5).timeout
+		# ...y se deshace en ceniza.
+		if is_inside_tree():
+			Vfx.muerte(self, global_position, 2.2)
 		queue_free()
  
 
@@ -578,6 +587,9 @@ func _vigilar_impacto() -> void:
 			if _pos_prev < t and pos >= t:
 				var cantidad := danio * 2 if nombre == "golpe_fuerte" else danio
 				_resolver_impacto(cantidad)
+				# VFX: al caer con el golpe fuerte, la onda sale de sus pies.
+				if nombre == "golpe_fuerte" and not muerto:
+					Vfx.onda_suelo(self, global_position, alcance_ataque * 1.25)
 	_anim_prev = nombre
 	_pos_prev = pos
  

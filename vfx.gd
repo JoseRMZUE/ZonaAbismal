@@ -1,0 +1,589 @@
+class_name Vfx
+extends RefCounted
+# Efectos visuales del juego (mejora 4). Todo se arma en código, sin imágenes:
+# cada función crea sus partículas, anillos o luces sueltos en la escena y se
+# borran solos al terminar, como hace Chispas.parry().
+#
+#     Vfx.golpe(self, punto, hacia)          chispas al pegarle a un enemigo (EdgeFlux)
+#     Vfx.tajo(self, pecho, lado)            arco de luz de la espada (EdgeFlux)
+#     Vfx.parry_anillo(self, punto)          onda dorada del parry (va con Chispas.parry)
+#     Vfx.muerte(self, punto, escala)        el cuerpo se deshace en ceniza y brasas
+#     Vfx.aterrizaje(self, pies, fuerza)     polvo a los lados al caer
+#     Vfx.paso(self, pies, lado)             polvito al correr
+#     Vfx.salto(self, pies)                  polvo al despegar
+#     Vfx.onda_suelo(self, pies, radio)      onda del jefe al caer al suelo
+#     Vfx.rugido(self, pies)                 polvo y temblor del rugido del jefe
+#     Vfx.sacudir(self, amplitud, segundos)  temblor de cámara
+#
+# Solo cambian lo que se VE: ninguno toca vida, daño ni colisiones.
+
+# Los efectos salen un poco hacia la cámara para no quedar metidos en el cuerpo.
+const Z_FRENTE = 0.35
+
+const COLOR_POLVO = Color(0.82, 0.76, 0.88)
+const COLOR_HUMO = Color(0.55, 0.5, 0.6)   # ceniza y humo: lo bastante claros para verse sobre el fondo oscuro
+
+# Anillo que se expande: una franja brillante que crece y se apaga. Con "media"
+# solo dibuja la mitad de arriba (una cúpula que sale del piso).
+const SHADER_ANILLO = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform vec4 color : source_color = vec4(1.0, 0.8, 0.35, 1.0);
+uniform float progreso : hint_range(0.0, 1.0) = 0.0;
+uniform float grosor = 0.12;
+uniform float media = 0.0;
+void fragment() {
+	vec2 p = (UV - vec2(0.5)) * 2.0;
+	if (media > 0.5 && p.y > 0.0) {
+		discard;
+	}
+	float d = length(p);
+	float g = grosor * (1.0 - 0.5 * progreso);
+	float borde = smoothstep(g, 0.0, abs(d - progreso));
+	float relleno = smoothstep(progreso, 0.0, d) * 0.12;
+	float apagado = 1.0 - progreso;
+	ALBEDO = color.rgb;
+	ALPHA = clamp(borde + relleno, 0.0, 1.0) * apagado * color.a;
+}
+"""
+
+static var _suave: Texture2D = null
+static var _shader_anillo: Shader = null
+
+
+# ---------------------------------------------------------------------------
+# Piezas comunes
+# ---------------------------------------------------------------------------
+
+static func _escena(desde: Node) -> Node:
+	if desde == null or not desde.is_inside_tree():
+		return null
+	return desde.get_tree().current_scene
+
+
+# Círculo blando (blanco al centro, transparente en el borde): sirve para polvo,
+# humo y chispas según el color y el tamaño que se le dé.
+static func _textura_suave() -> Texture2D:
+	if _suave == null:
+		var degradado = Gradient.new()
+		degradado.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		degradado.colors = PackedColorArray([Color(1, 1, 1, 1.0), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.0)])
+		var textura = GradientTexture2D.new()
+		textura.gradient = degradado
+		textura.width = 64
+		textura.height = 64
+		textura.fill = GradientTexture2D.FILL_RADIAL
+		textura.fill_from = Vector2(0.5, 0.5)
+		textura.fill_to = Vector2(1.0, 0.5)
+		_suave = textura
+	return _suave
+
+
+static func _curva(inicio: float, fin: float) -> Curve:
+	var curva = Curve.new()
+	curva.min_value = 0.0
+	curva.max_value = maxf(maxf(inicio, fin), 1.0)
+	curva.add_point(Vector2(0.0, inicio))
+	curva.add_point(Vector2(1.0, fin))
+	return curva
+
+
+# Una ráfaga de partículas. Opciones (todas opcionales):
+#   cantidad, vida, direccion, apertura (grados), v_min, v_max, gravedad,
+#   freno (amortiguación), tam_min, tam_max, tam_inicio, tam_fin (cómo cambia el
+#   tamaño), desde_color, hasta_color, brillo (true = se suma a la luz),
+#   caja (Vector3: zona de salida en vez de un punto).
+static func _rafaga(escena: Node, posicion: Vector3, o: Dictionary) -> void:
+	var emisor = CPUParticles3D.new()
+	# local_coords: si no, las partículas salen del (0, 0, 0) del mundo y no de
+	# donde se puso el emisor (pasa al colocarlo y emitir en el mismo cuadro).
+	emisor.local_coords = true
+	emisor.one_shot = true
+	emisor.explosiveness = o.get("explosividad", 1.0)
+	emisor.amount = maxi(int(o.get("cantidad", 10)), 1)
+	emisor.lifetime = o.get("vida", 0.6)
+	emisor.lifetime_randomness = 0.3
+	emisor.direction = o.get("direccion", Vector3.UP)
+	emisor.spread = o.get("apertura", 45.0)
+	emisor.initial_velocity_min = o.get("v_min", 1.0)
+	emisor.initial_velocity_max = o.get("v_max", 3.0)
+	emisor.gravity = o.get("gravedad", Vector3.ZERO)
+	emisor.damping_min = o.get("freno", 0.0)
+	emisor.damping_max = o.get("freno", 0.0)
+	emisor.scale_amount_min = o.get("tam_min", 0.2)
+	emisor.scale_amount_max = o.get("tam_max", 0.4)
+	emisor.scale_amount_curve = _curva(o.get("tam_inicio", 1.0), o.get("tam_fin", 1.0))
+	emisor.angle_min = 0.0
+	emisor.angle_max = 360.0
+	if o.has("caja"):
+		emisor.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		emisor.emission_box_extents = o["caja"]
+
+	var malla = QuadMesh.new()
+	malla.size = Vector2(1.0, 1.0)
+	var material = StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	material.billboard_keep_scale = true
+	material.vertex_color_use_as_albedo = true
+	material.albedo_texture = _textura_suave()
+	if o.get("brillo", false):
+		material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	malla.material = material
+	emisor.mesh = malla
+
+	var degradado = Gradient.new()
+	degradado.colors = PackedColorArray([o.get("desde_color", Color.WHITE), o.get("hasta_color", Color(1, 1, 1, 0))])
+	emisor.color_ramp = degradado
+
+	emisor.finished.connect(emisor.queue_free)
+	escena.add_child(emisor)
+	emisor.global_position = posicion
+	emisor.emitting = true
+
+
+# Anillo (o cúpula, con media = true) que crece hasta "radio" metros.
+static func anillo(desde: Node, posicion: Vector3, color: Color, radio: float, segundos: float, media: bool = false, grosor: float = 0.12) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	if _shader_anillo == null:
+		_shader_anillo = Shader.new()
+		_shader_anillo.code = SHADER_ANILLO
+	var cuadro = QuadMesh.new()
+	cuadro.size = Vector2(radio * 2.0, radio * 2.0)
+	var material = ShaderMaterial.new()
+	material.shader = _shader_anillo
+	material.set_shader_parameter("color", color)
+	material.set_shader_parameter("grosor", grosor)
+	material.set_shader_parameter("media", 1.0 if media else 0.0)
+	material.set_shader_parameter("progreso", 0.0)
+	var malla = MeshInstance3D.new()
+	malla.mesh = cuadro
+	malla.material_override = material
+	malla.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	escena.add_child(malla)
+	malla.global_position = posicion + Vector3(0.0, 0.0, Z_FRENTE)
+	var tween = malla.create_tween()
+	tween.tween_method(func(v): material.set_shader_parameter("progreso", v), 0.0, 1.0, segundos).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_callback(malla.queue_free)
+
+
+# Temblor de la cámara. Usa h_offset / v_offset, que camera_sigue.gd no toca.
+static func sacudir(desde: Node, amplitud: float, segundos: float) -> void:
+	if desde == null or not desde.is_inside_tree():
+		return
+	var camara = desde.get_viewport().get_camera_3d()
+	if camara == null:
+		return
+	if camara.has_meta("vfx_temblor"):
+		var anterior = camara.get_meta("vfx_temblor")
+		if anterior is Tween and anterior.is_valid():
+			anterior.kill()
+	var tween = camara.create_tween()
+	camara.set_meta("vfx_temblor", tween)
+	var mover = func(t: float) -> void:
+		var fuerza = (1.0 - t) * (1.0 - t) * amplitud
+		camara.h_offset = randf_range(-1.0, 1.0) * fuerza
+		camara.v_offset = randf_range(-1.0, 1.0) * fuerza
+	var quieta = func() -> void:
+		camara.h_offset = 0.0
+		camara.v_offset = 0.0
+	tween.tween_method(mover, 0.0, 1.0, segundos)
+	tween.tween_callback(quieta)
+
+
+# ---------------------------------------------------------------------------
+# Combate
+# ---------------------------------------------------------------------------
+
+# Chispas donde pega la espada (efecto EdgefluxHit3D, del paquete EDGEFLUX Lite).
+# "hacia" = hacia dónde iba el tajo.
+# tipo: "normal", "fuerte" (el contragolpe de doble daño: dorado, con anillos) o
+# "bloqueo" (el jefe protegido: chispas azules, para que se vea que la guardia aguantó).
+# retraso: segundos de espera, para que las chispas salgan cuando la espada
+# toca en la animación y no cuando se aprieta el botón.
+static func golpe(desde: Node, posicion: Vector3, hacia: Vector3 = Vector3.ZERO, tipo: String = "normal", retraso: float = 0.0) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	if retraso > 0.001:
+		desde.get_tree().create_timer(retraso).timeout.connect(func() -> void:
+			if is_instance_valid(desde):
+				golpe(desde, posicion, hacia, tipo, 0.0))
+		return
+	var impacto = EdgefluxHit3D.new()
+	impacto.free_when_finished = true
+	match tipo:
+		"fuerte":
+			impacto.palette = _paleta("res://vfx_paletas/dorado.tres")
+			impacto.style = EdgefluxHit3D.Style.CRITICAL
+			impacto.size = 1.1
+		"bloqueo":
+			impacto.palette = _paleta("res://addons/edgeflux_fx/palettes/azure.tres")
+			impacto.style = EdgefluxHit3D.Style.SPARK
+			impacto.size = 0.9
+		_:
+			impacto.palette = _paleta("res://addons/edgeflux_fx/palettes/steel.tres")
+			impacto.style = EdgefluxHit3D.Style.SPARK
+			impacto.size = 0.9
+	impacto.light_energy = 1.5     # la luz del paquete es fuerte para un golpe normal
+	escena.add_child(impacto)
+	# La normal apunta hacia afuera del cuerpo golpeado: de vuelta hacia el jugador.
+	var normal = -hacia
+	normal.z = 0.0
+	if normal.length() < 0.01:
+		normal = Vector3.LEFT
+	impacto.hit(posicion + Vector3(0.0, 0.0, Z_FRENTE), normal.normalized() + Vector3(0.0, 0.25, 0.0))
+
+
+# Las paletas se cargan una sola vez.
+static var _paletas: Dictionary = {}
+
+static func _paleta(ruta: String) -> EdgefluxPalette:
+	if not _paletas.has(ruta):
+		_paletas[ruta] = load(ruta)
+	return _paletas[ruta]
+
+
+# El tajo de la espada: un arco de luz que cruza delante del jugador.
+# lado = hacia dónde mira (+1 o -1). Cada tajo cambia de sentido (de arriba a
+# abajo y luego de abajo a arriba), como el combo.
+# retraso: espera para que el arco cruce justo cuando la espada pega.
+static func tajo(desde: Node, pecho: Vector3, lado: float, retraso: float = 0.0) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	if retraso > 0.001:
+		desde.get_tree().create_timer(retraso).timeout.connect(func() -> void:
+			if is_instance_valid(desde):
+				tajo(desde, pecho, lado, 0.0))
+		return
+	var arco = EdgefluxSlash3D.new()
+	arco.free_when_finished = true
+	arco.palette = _paleta("res://addons/edgeflux_fx/palettes/steel.tres")
+	arco.radius = 1.5
+	arco.duration = 0.24
+	arco.light_enabled = false
+	# El arco del paquete está tendido en el piso: se levanta para que quede de
+	# frente a la cámara y apunte hacia donde mira el jugador.
+	arco.basis = Basis(Vector3(0, 0, 1), -signf(lado) * PI / 2.0) * Basis(Vector3(1, 0, 0), PI / 2.0)
+	escena.add_child(arco)
+	arco.global_position = pecho + Vector3(signf(lado) * 0.1, 0.0, Z_FRENTE)
+	var contador = int(desde.get_meta("vfx_tajos", 0))
+	desde.set_meta("vfx_tajos", contador + 1)
+	arco.slash(contador % 2 == 1)
+
+
+# Onda dorada del parry: va junto a Chispas.parry (que ya hace chispas y luz).
+static func parry_anillo(desde: Node, posicion: Vector3) -> void:
+	anillo(desde, posicion, Color(1.0, 0.82, 0.38, 1.0), 1.5, 0.32, false, 0.1)
+	anillo(desde, posicion, Color(1.0, 1.0, 0.9, 0.8), 0.8, 0.2, false, 0.16)
+	sacudir(desde, 0.05, 0.14)
+
+
+# El enemigo deja de existir: se deshace en ceniza oscura con brasas que suben.
+# "escala" 1 = enemigo normal, 2 o más = jefe.
+static func muerte(desde: Node, posicion: Vector3, escala: float = 1.0) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	var sitio = posicion + Vector3(0.0, 0.3 * escala, Z_FRENTE)
+	_rafaga(escena, sitio, {
+		"cantidad": int(48.0 * escala), "vida": 1.8, "direccion": Vector3.UP, "apertura": 35.0,
+		"v_min": 0.6, "v_max": 1.8 * sqrt(escala), "gravedad": Vector3(0, 0.3, 0), "freno": 0.8,
+		"tam_min": 0.5 * escala, "tam_max": 0.9 * escala, "tam_inicio": 0.5, "tam_fin": 1.8,
+		"caja": Vector3(0.8 * escala, 0.2 * escala, 0.2),
+		"desde_color": Color(COLOR_HUMO.r, COLOR_HUMO.g, COLOR_HUMO.b, 0.9),
+		"hasta_color": Color(0.38, 0.33, 0.42, 0.0)})
+	_rafaga(escena, sitio, {
+		"cantidad": int(22.0 * escala), "vida": 1.4, "direccion": Vector3.UP, "apertura": 40.0,
+		"v_min": 0.8, "v_max": 2.6, "gravedad": Vector3(0, 0.6, 0), "freno": 0.6,
+		"tam_min": 0.08, "tam_max": 0.15, "tam_fin": 0.1,
+		"caja": Vector3(0.7 * escala, 0.15 * escala, 0.15),
+		"desde_color": Color(1.0, 0.65, 0.25, 1.0), "hasta_color": Color(1.0, 0.2, 0.05, 0.0),
+		"brillo": true})
+	_polvo_lados(escena, posicion + Vector3(0.0, 0.05, Z_FRENTE), 5.0 * escala, 1.4 * escala, 0.7, 0.4 * escala)
+
+
+# ---------------------------------------------------------------------------
+# Movimiento del jugador
+# ---------------------------------------------------------------------------
+
+# Dos chorros de polvo, uno a cada lado, pegados al piso.
+static func _polvo_lados(escena: Node, pies: Vector3, cantidad: float, rapidez: float, segundos: float, tam: float) -> void:
+	for lado in [-1.0, 1.0]:
+		_rafaga(escena, pies, {
+			"cantidad": int(maxf(cantidad, 2.0)), "vida": segundos, "direccion": Vector3(lado, 0.18, 0.0),
+			"apertura": 20.0, "v_min": rapidez * 0.5, "v_max": rapidez,
+			"freno": 3.0, "tam_min": tam * 0.6, "tam_max": tam, "tam_inicio": 0.5, "tam_fin": 1.8,
+			"desde_color": Color(COLOR_POLVO.r, COLOR_POLVO.g, COLOR_POLVO.b, 0.75),
+			"hasta_color": Color(COLOR_POLVO.r, COLOR_POLVO.g, COLOR_POLVO.b, 0.0)})
+
+
+# Cae al piso: más polvo cuanto más duro cae. fuerza va de 0 a 1.
+static func aterrizaje(desde: Node, pies: Vector3, fuerza: float) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	var f = clampf(fuerza, 0.0, 1.0)
+	_polvo_lados(escena, pies + Vector3(0.0, 0.05, Z_FRENTE), 5.0 + 9.0 * f, 1.6 + 2.2 * f, 0.55 + 0.2 * f, 0.35 + 0.25 * f)
+
+
+# Despega con el salto: un resoplido de polvo bajo los pies.
+static func salto(desde: Node, pies: Vector3) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	_polvo_lados(escena, pies + Vector3(0.0, 0.05, Z_FRENTE), 4.0, 1.4, 0.45, 0.3)
+
+
+# Un polvito detrás del pie mientras corre. lado = hacia dónde avanza (+1 o -1).
+static func paso(desde: Node, pies: Vector3, lado: float) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	_rafaga(escena, pies + Vector3(0.0, 0.05, Z_FRENTE), {
+		"cantidad": 4, "vida": 0.45, "direccion": Vector3(-signf(lado), 0.4, 0.0), "apertura": 25.0,
+		"v_min": 0.6, "v_max": 1.5, "freno": 2.0, "tam_min": 0.18, "tam_max": 0.32,
+		"tam_inicio": 0.6, "tam_fin": 1.7,
+		"desde_color": Color(COLOR_POLVO.r, COLOR_POLVO.g, COLOR_POLVO.b, 0.65),
+		"hasta_color": Color(COLOR_POLVO.r, COLOR_POLVO.g, COLOR_POLVO.b, 0.0)})
+
+
+# ---------------------------------------------------------------------------
+# Jefe
+# ---------------------------------------------------------------------------
+
+# El jefe cae al suelo con el golpe fuerte: una cúpula de energía que sale de sus
+# pies, dos chorros de polvo que corren por el piso, escombros, luz y temblor.
+# "radio" son los metros que alcanza la onda.
+static func onda_suelo(desde: Node, pies: Vector3, radio: float) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	var base = pies + Vector3(0.0, 0.04, 0.0)
+	var sitio = base + Vector3(0.0, 0.0, Z_FRENTE)
+
+	# 1. Destello del impacto: estallido azul-blanco y una luz que se apaga rápido.
+	var estallido = EdgefluxHit3D.new()
+	estallido.style = EdgefluxHit3D.Style.CRITICAL
+	estallido.size = 1.8
+	estallido.palette = _paleta("res://addons/edgeflux_fx/palettes/azure.tres")
+	estallido.free_when_finished = true
+	estallido.light_energy = 3.0
+	escena.add_child(estallido)
+	estallido.hit(sitio + Vector3(0.0, 0.3, 0.0), Vector3(0.0, 0.0, 1.0))
+	_luz_destello(escena, sitio + Vector3(0.0, 1.0, 0.4), COLOR_ONDA, 7.0, radio * 2.2, 0.35)
+
+	# 2. El rayo que cae sobre el punto de impacto.
+	_rayo(escena, sitio + Vector3(0.15, 7.0, 0.0), sitio, 0.34, 0.16, 5.0)
+
+	# 3. Los dos frentes de la onda de choque corren por el piso.
+	for lado in [-1.0, 1.0]:
+		_frente_onda(escena, sitio, lado, radio)
+
+	# 4. Grietas de energía: un rayo rasante a cada lado y chispazos que brotan del piso.
+	for lado in [-1.0, 1.0]:
+		_rayo(escena, sitio + Vector3(0.3 * lado, 0.05, 0.0), sitio + Vector3(radio * lado, 0.05, 0.0), 0.11, 0.5, 3.0)
+		for i in range(1, 5):
+			var x = float(i) * radio * 0.24 * lado
+			var tiempo = 0.05 + float(i) * 0.06
+			var alto = 1.7 - float(i) * 0.25
+			escena.get_tree().create_timer(tiempo).timeout.connect(func():
+				if is_instance_valid(escena):
+					_rayo(escena, sitio + Vector3(x, 0.02, 0.0), sitio + Vector3(x + 0.25 * lado, alto, 0.0), 0.1, 0.35, 2.0))
+
+	# 5. Una hilera de púas de roca revienta el piso y barre hacia los lados.
+	for lado in [-1.0, 1.0]:
+		_puas_de_piso(escena, sitio, lado, radio * 1.9)
+
+	# 6. El piso se fragmenta: trozos de roca que saltan y motas de energía.
+	_rafaga_rocas(escena, sitio, radio)
+	_rafaga(escena, sitio, {
+		"cantidad": 34, "vida": 0.7, "direccion": Vector3.UP, "apertura": 70.0,
+		"v_min": 4.0, "v_max": 11.0, "gravedad": Vector3(0, -16, 0), "brillo": true,
+		"tam_min": 0.06, "tam_max": 0.16, "tam_fin": 0.2,
+		"desde_color": Color(0.7, 0.9, 1.0, 1.0), "hasta_color": Color(0.2, 0.45, 1.0, 0.0)})
+	sacudir(desde, 0.24, 0.5)
+
+
+const COLOR_ONDA = Color(0.12, 0.45, 1.0)
+const COLOR_ONDA_NUCLEO = Color(0.88, 0.96, 1.0)
+const PALETA_RAYO = "res://addons/arcflux_fx/palettes/blue.tres"
+
+# Frente de la onda: una media luna vertical, pegada al piso, que corre hacia un lado.
+# Es más gruesa abajo y se afina hacia arriba, como la onda de choque de un golpe al suelo.
+const SHADER_FRENTE = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform vec4 color : source_color = vec4(0.25, 0.55, 1.0, 1.0);
+uniform vec4 nucleo : source_color = vec4(0.88, 0.96, 1.0, 1.0);
+uniform float lado = 1.0;
+uniform float alfa = 1.0;
+uniform float grueso = 0.3;
+void fragment() {
+	vec2 q = vec2((UV.x - 0.5) * 2.0 * lado, 1.0 - UV.y);
+	float fuera = q.x * q.x * 0.85 + q.y * q.y;
+	vec2 r = vec2(q.x + grueso, q.y);
+	float dentro = r.x * r.x * 0.85 + r.y * r.y;
+	float forma = smoothstep(1.0, 0.9, fuera) * smoothstep(0.92, 1.05, dentro);
+	float calor = smoothstep(0.55, 1.0, fuera);
+	vec3 c = mix(color.rgb, nucleo.rgb, calor * 0.55);
+	float altura = 1.0 - q.y * 0.45;
+	ALBEDO = c * 1.7;
+	ALPHA = clamp(forma * altura * alfa, 0.0, 1.0);
+}
+"""
+
+static var _shader_frente: Shader = null
+
+
+static func _frente_onda(escena: Node, sitio: Vector3, lado: float, radio: float) -> void:
+	if _shader_frente == null:
+		_shader_frente = Shader.new()
+		_shader_frente.code = SHADER_FRENTE
+	var ancho = 3.2
+	var alto = 2.6
+	var cuadro = QuadMesh.new()
+	cuadro.size = Vector2(ancho, alto)
+	var material = ShaderMaterial.new()
+	material.shader = _shader_frente
+	material.set_shader_parameter("color", COLOR_ONDA)
+	material.set_shader_parameter("nucleo", COLOR_ONDA_NUCLEO)
+	material.set_shader_parameter("lado", lado)
+	var malla = MeshInstance3D.new()
+	malla.mesh = cuadro
+	malla.material_override = material
+	malla.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	escena.add_child(malla)
+	# El borde de abajo del cuadro queda en el piso.
+	malla.global_position = sitio + Vector3(0.0, alto * 0.5, 0.1)
+	malla.scale = Vector3(1.0, 0.45, 1.0)
+	var segundos = 0.62
+	var tween = malla.create_tween().set_parallel(true)
+	tween.tween_property(malla, "global_position:x", sitio.x + lado * radio, segundos).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(malla, "scale:y", 1.0, segundos * 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_method(func(v): material.set_shader_parameter("alfa", v), 1.0, 0.0, segundos).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(malla.queue_free)
+
+
+# Un rayo de ArcFlux entre dos puntos (azul).
+static func _rayo(escena: Node, desde: Vector3, hasta: Vector3, grosor: float, persistencia: float, ramas: float) -> void:
+	var rayo = ArcfluxBolt3D.new()
+	rayo.palette = load(PALETA_RAYO)
+	rayo.autoplay = false
+	rayo.one_shot = true
+	rayo.free_on_finish = true
+	rayo.width = grosor
+	rayo.branches = ramas
+	rayo.afterglow = persistencia
+	rayo.light_energy = 2.0
+	rayo.impact_sparks = 10
+	rayo.impact_flare_size = 1.0 if grosor < 0.2 else 2.2
+	rayo.source_flare = grosor >= 0.2
+	escena.add_child(rayo)
+	rayo.strike(desde, hasta)
+
+
+static func _luz_destello(escena: Node, posicion: Vector3, color: Color, energia: float, alcance: float, segundos: float) -> void:
+	var luz = OmniLight3D.new()
+	luz.light_color = color
+	luz.light_energy = energia
+	luz.omni_range = alcance
+	luz.shadow_enabled = false
+	escena.add_child(luz)
+	luz.global_position = posicion
+	var tween = luz.create_tween()
+	tween.tween_property(luz, "light_energy", 0.0, segundos).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_callback(luz.queue_free)
+
+
+# Púas de roca que brotan del piso una tras otra, alejándose del golpe, como el
+# barrido de escombros de la onda. Cada una sube rápido, se queda un instante y se hunde.
+static func _puas_de_piso(escena: Node, sitio: Vector3, lado: float, alcance: float) -> void:
+	var material = StandardMaterial3D.new()
+	material.albedo_color = Color(0.42, 0.44, 0.6)
+	material.emission_enabled = true
+	material.emission = Color(0.2, 0.5, 1.0)
+	material.emission_energy_multiplier = 0.8
+	var paso = 0.5
+	var cuantas = int(alcance / paso)
+	for i in range(cuantas):
+		var x = 0.5 + float(i) * paso
+		var alto = randf_range(0.9, 1.7) * (1.15 - 0.5 * float(i) / float(cuantas))
+		var base = Node3D.new()
+		var cono = CylinderMesh.new()
+		cono.top_radius = 0.0
+		cono.bottom_radius = randf_range(0.2, 0.34)
+		cono.height = alto
+		cono.radial_segments = 4
+		cono.rings = 1
+		cono.material = material
+		var malla = MeshInstance3D.new()
+		malla.mesh = cono
+		malla.position = Vector3(0.0, alto * 0.5, 0.0)
+		malla.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		base.add_child(malla)
+		base.visible = false
+		escena.add_child(base)
+		base.global_position = sitio + Vector3(lado * x, -0.05, 0.05)
+		base.rotation = Vector3(0.0, randf_range(0.0, PI), randf_range(-0.3, 0.3) - 0.15 * lado)
+		base.scale = Vector3(1.0, 0.05, 1.0)
+		escena.get_tree().create_timer(0.03 * float(i)).timeout.connect(func():
+			if not is_instance_valid(base):
+				return
+			base.visible = true
+			var tween = base.create_tween()
+			tween.tween_property(base, "scale:y", 1.0, 0.07).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tween.tween_interval(0.22)
+			tween.tween_property(base, "scale:y", 0.0, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tween.tween_callback(base.queue_free))
+
+
+# Trozos de piso que saltan: cubitos oscuros con un filo azul que giran y caen.
+static func _rafaga_rocas(escena: Node, sitio: Vector3, radio: float) -> void:
+	var emisor = CPUParticles3D.new()
+	emisor.local_coords = true
+	emisor.one_shot = true
+	emisor.explosiveness = 0.95
+	emisor.amount = 26
+	emisor.lifetime = 0.6
+	emisor.lifetime_randomness = 0.2
+	emisor.direction = Vector3.UP
+	emisor.spread = 62.0
+	emisor.scale_amount_curve = _curva(1.0, 0.0)
+	emisor.initial_velocity_min = 3.0
+	emisor.initial_velocity_max = 8.0
+	emisor.gravity = Vector3(0, -22, 0)
+	emisor.angular_velocity_min = -540.0
+	emisor.angular_velocity_max = 540.0
+	emisor.scale_amount_min = 0.5
+	emisor.scale_amount_max = 1.5
+	emisor.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	emisor.emission_box_extents = Vector3(radio * 0.35, 0.05, 0.1)
+	var malla = BoxMesh.new()
+	malla.size = Vector3(0.34, 0.22, 0.14)
+	var material = StandardMaterial3D.new()
+	material.albedo_color = Color(0.5, 0.47, 0.66)
+	material.emission_enabled = true
+	material.emission = Color(0.25, 0.55, 1.0)
+	material.emission_energy_multiplier = 0.6
+	malla.material = material
+	emisor.mesh = malla
+	emisor.finished.connect(emisor.queue_free)
+	escena.add_child(emisor)
+	emisor.global_position = sitio
+	emisor.emitting = true
+
+
+# El rugido del jefe: un anillo bajo y polvo que se levanta alrededor de sus pies.
+static func rugido(desde: Node, pies: Vector3) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	var base = pies + Vector3(0.0, 0.05, 0.0)
+	anillo(desde, base, Color(0.45, 0.7, 1.0, 0.7), 3.2, 0.7, true, 0.08)
+	sacudir(desde, 0.06, 0.45)

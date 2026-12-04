@@ -28,6 +28,10 @@ func _physics_process(delta):
 		espera = cadencia
 		# SONIDO: el tajo de la espada suena siempre, le dé o no a algo.
 		Sonido.reproducir(pj, "espada_aire")
+		# VFX: el arco de luz de la espada, justo antes del contacto.
+		var mira = -pj.global_basis.z.x
+		var espera_arco = maxf((pj.adelanto_golpe if "adelanto_golpe" in pj else retraso_impacto) - 0.1, 0.0)
+		Vfx.tajo(pj, pj.global_position + Vector3(0, 1.1, 0), mira, espera_arco)
 		var golpe = lanzar_rayo()
 		if golpe.is_empty():
 			print("no le dio a nada en ", alcance, " m")
@@ -35,6 +39,8 @@ func _physics_process(delta):
 		var d = snappedf(origen.distance_to(golpe.position), 0.01)
 		print("le dio a ", golpe.collider.name, " a ", d, " m")
 		if golpe.collider.has_method("recibir_golpe"):
+			# VFX: si ya estaba caído, el tajo no le saca chispas.
+			var ya_caido = "muerto" in golpe.collider and golpe.collider.muerto
 			# No consumas el contragolpe si el objetivo (como el jefe protegido)
 			# rechaza el daño; el tajo ya sonó al iniciar la animación.
 			var es_contragolpe = tras_parry
@@ -47,7 +53,13 @@ func _physics_process(delta):
 				if "adelanto_golpe" in pj:
 					retraso_bloqueo = pj.adelanto_golpe
 				Sonido.reproducir(pj, "espada_contragolpe", golpe.position, retraso_bloqueo)
+				# VFX: chispas frías, la guardia del jefe aguantó el golpe.
+				Vfx.golpe(pj, golpe.position, golpe.position - origen, "bloqueo", retraso_bloqueo)
 				return
+			# VFX: chispas donde pega la espada, al mismo tiempo que el sonido.
+			if not ya_caido:
+				var retraso_chispas = pj.adelanto_golpe if "adelanto_golpe" in pj else retraso_impacto
+				Vfx.golpe(pj, golpe.position, golpe.position - origen, "fuerte" if es_contragolpe else "normal", retraso_chispas)
 			if es_contragolpe:
 				# PARRY: el doble es para UN golpe válido; después vuelve a lo normal.
 				tras_parry = false

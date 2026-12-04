@@ -143,7 +143,12 @@ func _physics_process(delta):
 		Estado.MUERTO:   # MUERTE
 			velocity.x = 0.0
 			velocity.z = 0.0
+			# VFX: el último segundo y medio el cuerpo se calcina...
+			if efectos != null and reloj <= 1.5 and not efectos.quemando:
+				efectos.quemar(1.5)
 			if reloj <= 0.001 and not is_queued_for_deletion():
+				# ...y se deshace en ceniza en vez de desaparecer de golpe.
+				Vfx.muerte(self, global_position)
 				queue_free()
 	# Un cuerpo caído ya en el piso no se mueve: si siguiera deslizándose, el
 	# jugador que camina contra él lo arrastraría.

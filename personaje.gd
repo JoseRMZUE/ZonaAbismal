@@ -85,6 +85,8 @@ var en_piso_antes = true
 var modo_aire = ""          # "", "saltar" o "caer"
 var tiempo_aire = 0.0
 var salto_pedido = false
+var piso_vfx = true          # VFX: ¿estaba en el piso el cuadro anterior?
+var t_paso_vfx = 0.0         # VFX: segundos para el próximo polvito al correr
 var muerto = false
 var giro = 0.0              # lo que le falta girar al modelo (rad)
 var rot_antes = 0.0
@@ -160,7 +162,9 @@ func _physics_process(delta):
 	if lado != 0:
 		rotation.y = -PI / 2 * sign(lado)   # mira hacia +X o hacia -X
 
+	var caida_antes = velocity.y
 	move_and_slide()
+	_polvo(delta, caida_antes)
 	var antes = estado
 	estado = elegir_estado()
 	ruido = RUIDO[estado]
@@ -168,6 +172,25 @@ func _physics_process(delta):
 		print("estado ", Estado.keys()[estado], " · ruido ", ruido, " m")
 	animar(delta, lado)
 	_prueba()
+
+
+# VFX: polvo al despegar, al caer desde algo de altura y al correr.
+func _polvo(delta, caida_antes):
+	if muerto:
+		return
+	var en_piso = is_on_floor()
+	if en_piso and not piso_vfx and caida_antes < -4.0:
+		Vfx.aterrizaje(self, global_position, clampf((-caida_antes - 4.0) / 14.0, 0.0, 1.0))
+	elif not en_piso and piso_vfx and velocity.y > 1.0:
+		Vfx.salto(self, global_position)
+	piso_vfx = en_piso
+	if en_piso and absf(velocity.x) >= umbral_correr:
+		t_paso_vfx -= delta
+		if t_paso_vfx <= 0.0:
+			Vfx.paso(self, global_position, signf(velocity.x))
+			t_paso_vfx = 0.28
+	else:
+		t_paso_vfx = 0.05
 
 
 func elegir_estado():

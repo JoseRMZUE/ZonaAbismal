@@ -19,6 +19,7 @@ static func parry(desde: Node, posicion: Vector3) -> void:
 
 	# 1. Las chispas: bolitas que salen en todas direcciones, caen y se apagan.
 	var chispas = CPUParticles3D.new()
+	chispas.local_coords = true         # sin esto salen del (0, 0, 0) del mundo y no del choque
 	chispas.one_shot = true
 	chispas.explosiveness = 1.0         # salen todas juntas, de golpe
 	chispas.amount = 36
