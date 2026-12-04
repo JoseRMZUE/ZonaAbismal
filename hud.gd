@@ -328,6 +328,23 @@ func _conectar_puertas():
 		var d = {"nodo": nodo, "cruzada": false, "abierta_t": 0.0}
 		puertas.append(d)
 		nodo.cruzada.connect(_puerta_cruzada.bind(d, ruta))
+	# Ya no hay puerta al salón (se llega por el túnel): el aviso del Jefe sale
+	# la primera vez que el jugador entra al salón.
+	var entrada = main.get_node_or_null("EntradaSalon")
+	if entrada != null:
+		entrada.body_entered.connect(_entrada_al_salon)
+
+
+func _entrada_al_salon(cuerpo):
+	if not cuerpo.is_in_group("jugador") or Engine.has_meta("zona_aviso_salon"):
+		return
+	var entrada = get_parent().get_node_or_null("EntradaSalon")
+	if entrada == null or absf(cuerpo.global_position.x - entrada.global_position.x) > 1.5 \
+			or absf(cuerpo.global_position.y - entrada.global_position.y) > 3.0:
+		return
+	Engine.set_meta("zona_aviso_salon", true)
+	aviso_tipo = 3
+	aviso_t = 8.0
 
 
 func _puerta_cruzada(d, ruta):

@@ -80,12 +80,14 @@ func _al_entrar(cuerpo):
 			get_tree().call_group("hud", "mensaje", aviso_sellada, 2.5)
 			print("puerta: ", name, " sellada")
 		return
-	if destino == null:
-		return
-	cuerpo.global_position = destino.global_position
-	cuerpo.velocity = Vector3.ZERO
-	var cam = get_viewport().get_camera_3d()
-	if cam != null and cam.has_method("centrar"):
-		cam.centrar()
-	print("puerta: ", name, " -> ", destino.name, " cuadro ", Engine.get_physics_frames())
+	# Con destino: lleva al jugador allá. Sin destino: es una salida y solo avisa.
+	if destino != null:
+		cuerpo.global_position = destino.global_position
+		cuerpo.velocity = Vector3.ZERO
+		var cam = get_viewport().get_camera_3d()
+		if cam != null and cam.has_method("centrar"):
+			cam.centrar()
+		print("puerta: ", name, " -> ", destino.name, " cuadro ", Engine.get_physics_frames())
+	else:
+		print("puerta: ", name, " cruzada (sin destino) cuadro ", Engine.get_physics_frames())
 	cruzada.emit()

@@ -24,6 +24,8 @@
 [ext_resource type="Texture2D" uid="uid://5xdhjbpmhylk" path="res://escenario/linterna.png" id="25_kq58d"]
 [ext_resource type="Script" uid="uid://dbr6tc6fo5cxy" path="res://flujo_zona.gd" id="30_flujo"]
 [ext_resource type="Script" uid="uid://d4jngrur1mcuo" path="res://hud.gd" id="31_hud"]
+[ext_resource type="Script" uid="uid://pjtrxgah4vly" path="res://reja.gd" id="40_reja"]
+[ext_resource type="Script" uid="uid://b3a5f64sm8cxx" path="res://plataformas_pozo.gd" id="41_pozo"]
 
 [sub_resource type="ProceduralSkyMaterial" id="CieloMat"]
 
@@ -62,29 +64,6 @@ height = 256
 fill = 1
 fill_from = Vector2(0.5, 0.5)
 fill_to = Vector2(1, 0.5)
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_jq2sk"]
-size = Vector3(1.2, 3, 3)
-
-[sub_resource type="Gradient" id="Gradient_4k2k6"]
-colors = PackedColorArray(0.831, 0.627, 0.09, 0.55, 0.831, 0.627, 0.09, 0)
-
-[sub_resource type="GradientTexture2D" id="GradientTexture2D_0rl1p"]
-gradient = SubResource("Gradient_4k2k6")
-width = 128
-height = 128
-fill = 1
-fill_from = Vector2(0.5, 0.5)
-fill_to = Vector2(1, 0.5)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ok6jj"]
-transparency = 1
-blend_mode = 1
-shading_mode = 0
-albedo_texture = SubResource("GradientTexture2D_0rl1p")
-
-[sub_resource type="QuadMesh" id="QuadMesh_facbu"]
-size = Vector2(2.2, 4.2)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_b1qrp"]
 size = Vector3(1.2, 3, 3)
@@ -208,6 +187,9 @@ albedo_texture = SubResource("GradientTexture2D_ruth0")
 
 [sub_resource type="QuadMesh" id="QuadMesh_pjyto"]
 size = Vector2(4.5, 4.5)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_entrada"]
+size = Vector3(0.8, 3, 3)
 
 [node name="Main" type="Node3D" unique_id=1437962169]
 
@@ -382,36 +364,9 @@ expand_mode = 1
 
 [node name="Puertas" type="Node3D" parent="." unique_id=2143289288]
 
-[node name="LlegadaSalon" type="Marker3D" parent="Puertas" unique_id=1624500797]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 7.31, 0)
-
-[node name="PuertaAlSalon" type="Area3D" parent="Puertas" unique_id=947760574 node_paths=PackedStringArray("destino")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 45.7, 5.84, 0)
+[node name="PuertaAlBosque" type="Area3D" parent="Puertas" unique_id=1208955051]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 44, 15.6, 0)
 script = ExtResource("24_qsp4k")
-destino = NodePath("../LlegadaSalon")
-abierta = false
-aviso_sellada = "Sellada: vence al Hermano y al Verdugo"
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Puertas/PuertaAlSalon" unique_id=873268915]
-shape = SubResource("BoxShape3D_jq2sk")
-
-[node name="Luz" type="OmniLight3D" parent="Puertas/PuertaAlSalon" unique_id=885509867]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 1)
-light_color = Color(0.831, 0.627, 0.09, 1)
-omni_range = 4.0
-
-[node name="Resplandor" type="MeshInstance3D" parent="Puertas/PuertaAlSalon" unique_id=1240468620]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1)
-material_override = SubResource("StandardMaterial3D_ok6jj")
-mesh = SubResource("QuadMesh_facbu")
-
-[node name="LlegadaBosque" type="Marker3D" parent="Puertas" unique_id=1743791067]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 33, 16, 0)
-
-[node name="PuertaAlBosque" type="Area3D" parent="Puertas" unique_id=1208955051 node_paths=PackedStringArray("destino")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.8, 8.81, 0)
-script = ExtResource("24_qsp4k")
-destino = NodePath("../LlegadaBosque")
 abierta = false
 aviso_sellada = "Sellada: derrota al Jefe"
 
@@ -565,3 +520,18 @@ script = ExtResource("30_flujo")
 script = ExtResource("31_hud")
 
 [node name="Rastros" type="Node3D" parent="." unique_id=1900000003]
+
+[node name="Reja" type="StaticBody3D" parent="." unique_id=1900000010]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.35, 8.83, 0)
+script = ExtResource("40_reja")
+ancho_visual = 1.0
+aviso = "La reja está sellada: vence al Verdugo"
+
+[node name="EntradaSalon" type="Area3D" parent="." unique_id=1900000011]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.3, 8.8, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="EntradaSalon" unique_id=1900000012]
+shape = SubResource("BoxShape3D_entrada")
+
+[node name="PlataformasPozo" type="Node3D" parent="." unique_id=1900000013]
+script = ExtResource("41_pozo")
