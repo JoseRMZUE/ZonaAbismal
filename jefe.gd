@@ -17,11 +17,19 @@ enum Accion { ATACAR, CARGAR, DEFENDER, GOLPE_FUERTE, CURARSE }
 @export var margen_parry: float = 0.15
 @export var pausa_combo: float = 0.18
 @export var max_ataques_combo: int = 3
+@export var respiro: float = 0.55          # pausa tras un ataque suelto (antes esperaba un ritmo completo parado)
+@export var avance_ataque: float = 2.4     # m/s que se lanza hacia el jugador mientras prepara un golpe
 @export_range(0.1, 1.0, 0.05) var multiplicador_velocidad_zarpazo: float = 0.75
+
+@export_group("Golpe fuerte (onda de choque)")
+@export var alcance_onda: float = 4.75             # hasta dónde llega la onda por el piso
+@export var velocidad_onda: float = 10.0           # m/s a los que corre la onda
+@export var ventana_parry_fuerte: float = 0.6      # el parry vale si se apretó hasta tanto antes de que llegue la onda
+@export var altura_salto_esquiva: float = 0.8      # si el jugador va más alto que esto, la onda pasa por debajo
 
 @export_group("Guardia y señales visuales")
 @export var duracion_bloqueo: float = 1.15
-@export var oportunidad_bloqueo: float = 0.28
+@export var oportunidad_bloqueo: float = 0.2
 @export var duracion_flash_danio: float = 0.38
 @export var duracion_flash_parry: float = 0.72
 
@@ -37,11 +45,12 @@ enum Accion { ATACAR, CARGAR, DEFENDER, GOLPE_FUERTE, CURARSE }
 
 @export_group("Comportamiento en sala")
 @export var radio_activacion: float = 16.0
-@export var velocidad_persecucion: float = 3.5
-@export var velocidad_caminar: float = 1.45
-@export var distancia_correr: float = 4.0
+@export var velocidad_persecucion: float = 4.2
+@export var velocidad_caminar: float = 2.0
+@export var distancia_correr: float = 3.4
 @export var duracion_persecucion: float = 0.45
 @export var distancia_frenado: float = 1.0
+@export var distancia_ideal: float = 1.5   # cerca del jugador se acomoda hasta aquí mientras espera su turno
 @export var aceleracion_movimiento: float = 5.5
 @export var distancia_perseguir: float = 2.0
 @export var mirar_al_jugador: bool = true
@@ -174,6 +183,12 @@ func _physics_process(delta: float) -> void:
 		jugador.global_position.z - global_position.z
 	).length()
 
+	# Mientras ataca (o carga, o se guarda) no camina: frena con suavidad y, si el
+	# puño o el zarpazo todavía no llega, se lanza hacia el jugador para conectar.
+	if _en_accion():
+		_movimiento_de_accion(jugador, delta, distancia_al_jugador)
+		return
+
 	var dentro_del_alcance := distancia_al_jugador <= alcance_ataque
 	if not dentro_del_alcance:
 		jugador_en_rango_anterior = false
@@ -181,9 +196,6 @@ func _physics_process(delta: float) -> void:
 		jugador_en_rango_anterior = true
 		persiguiendo = false
 		persecucion_restante = 0.0
-		velocity.x = 0.0
-		velocity.z = 0.0
-		move_and_slide()
 		reloj = ritmo
 		jugar_turno()
 		return
@@ -193,22 +205,45 @@ func _physics_process(delta: float) -> void:
 		persiguiendo = true
 		persecucion_restante = 0.0
 		reloj = ritmo
-		_perseguir_jugador(jugador, delta)
+		_perseguir_jugador(jugador, delta, distancia_frenado)
 		return
 
 	if persiguiendo:
 		persiguiendo = false
 		reloj = ritmo
 
-	if persecucion_restante > 0.0:
-		persecucion_restante -= delta
-		_perseguir_jugador(jugador, delta)
-		return
-
+	# Espera su turno ya cerca: se acomoda con pasos reales (o se queda en idle),
+	# nunca camina en el mismo sitio.
+	_perseguir_jugador(jugador, delta, distancia_ideal)
 	reloj -= delta
 	if reloj <= 0.001:
 		reloj = ritmo
 		jugar_turno()
+
+
+# ¿Está en medio de una acción con animación propia?
+func _en_accion() -> bool:
+	if anim == null or not anim.is_playing():
+		return false
+	match String(anim.current_animation):
+		"atacar", "zarpazo", "golpe_fuerte", "cargar", "defender", "curarse":
+			return true
+	return false
+
+
+func _movimiento_de_accion(jugador: Node3D, delta: float, distancia: float) -> void:
+	var nombre := String(anim.current_animation)
+	var objetivo := Vector3.ZERO
+	if (nombre == "atacar" or nombre == "zarpazo") and distancia > 1.1 and anim.current_animation_position < float(IMPACTOS[nombre]):
+		var dir := jugador.global_position - global_position
+		dir.y = 0.0
+		if dir.length() > 0.01:
+			objetivo = dir.normalized() * avance_ataque
+	velocity.x = move_toward(velocity.x, objetivo.x, 14.0 * delta)
+	velocity.z = move_toward(velocity.z, objetivo.z, 14.0 * delta)
+	_mirar_al_jugador()
+	move_and_slide()
+
 
 func jugar_turno() -> void:
 	turno_numero += 1
@@ -221,8 +256,6 @@ func jugar_turno() -> void:
 		_ataque_anim_actual = "atacar"
 	if accion == Accion.ATACAR or accion == Accion.GOLPE_FUERTE:
 		ataques_seguidos += 1
-		if ataques_seguidos % 3 == 0:
-			persecucion_restante = duracion_persecucion
 	else:
 		ataques_seguidos = 0
 	_mirar_al_jugador()
@@ -348,7 +381,7 @@ func _iniciar_presentacion() -> void:
 	Vfx.rugido(self, global_position)       # VFX: polvo y temblor al rugir
 
 
-func _perseguir_jugador(jugador: Node3D, delta: float) -> void:
+func _perseguir_jugador(jugador: Node3D, delta: float, parar_en: float) -> void:
 	if jugador == null or muerto or aturdido:
 		return
 
@@ -360,17 +393,31 @@ func _perseguir_jugador(jugador: Node3D, delta: float) -> void:
 	var velocidad_objetivo := velocidad_persecucion if corre else velocidad_caminar
 	var objetivo := Vector3.ZERO
 
-	if distancia > distancia_frenado and distancia > 0.01:
-		objetivo = direccion.normalized() * velocidad_objetivo
+	if distancia > parar_en and distancia > 0.01:
+		# Frena antes de llegar para no pasarse de largo.
+		var factor := clampf((distancia - parar_en) / 0.6, 0.35, 1.0)
+		objetivo = direccion.normalized() * velocidad_objetivo * factor
 
 	velocity.x = move_toward(velocity.x, objetivo.x, aceleracion_movimiento * delta)
 	velocity.z = move_toward(velocity.z, objetivo.z, aceleracion_movimiento * delta)
 	move_and_slide()
 
 	if anim != null:
-		var animacion_movimiento := "run" if corre else "walk"
+		# La animación sigue a la velocidad REAL: si no se mueve, idle; si se mueve,
+		# los pies van al ritmo de lo que avanza.
+		var rapidez := Vector2(velocity.x, velocity.z).length()
+		var animacion_movimiento := "cargado_idle" if cargado else "idle"
+		if rapidez > 2.9:
+			animacion_movimiento = "run"
+		elif rapidez > 0.45:
+			animacion_movimiento = "walk"
 		if not anim.is_playing() or String(anim.current_animation) != animacion_movimiento:
 			_reproducir(animacion_movimiento, false)
+		if animacion_movimiento == "walk":
+			anim.speed_scale = clampf(rapidez / 1.8, 0.7, 1.35)
+		elif animacion_movimiento == "run":
+			anim.speed_scale = clampf(rapidez / 3.6, 0.85, 1.3)
+
 
 func _morir() -> void:
 	if muerto:
@@ -532,7 +579,7 @@ func _reproducir(nombre: String, ajustar: bool = true) -> void:
 		anim.speed_scale = clampf(1.0 / ritmo, 0.8, 2.5)
 	else:
 		anim.speed_scale = 1.0
-	anim.play(nombre, 0.18)
+	anim.play(nombre, 0.1 if ajustar else 0.22)
  
 
 func _animar(accion: int) -> void:
@@ -540,6 +587,22 @@ func _animar(accion: int) -> void:
 		_iniciar_salto_animado()
 	var nombre := _ataque_anim_actual if accion == Accion.ATACAR else String(ANIM_POR_ACCION.get(accion, "idle"))
 	_reproducir(nombre)
+	if accion == Accion.ATACAR:
+		_arco_del_golpe(nombre)
+
+# VFX: el arco de luz del puño o del zarpazo, un instante antes del contacto.
+func _arco_del_golpe(nombre: String) -> void:
+	var jugador := get_tree().get_first_node_in_group("jugador") as Node3D
+	if jugador == null:
+		return
+	var lado := signf(jugador.global_position.x - global_position.x)
+	if lado == 0.0:
+		lado = 1.0
+	var espera := maxf(float(IMPACTOS[nombre]) / _velocidad_clip(nombre) - 0.12, 0.0)
+	var zarpazo := nombre == "zarpazo"
+	Vfx.tajo(self, global_position + Vector3(0.0, 1.35, 0.0), lado, espera,
+		2.3 if zarpazo else 1.7, 0.34 if zarpazo else 0.22, "res://addons/edgeflux_fx/palettes/azure.tres")
+
 
 func _al_terminar_animacion(nombre: StringName) -> void:
 	if muerto or anim.is_playing():   
@@ -566,9 +629,11 @@ func _al_terminar_animacion(nombre: StringName) -> void:
 		if puede_encadenar:
 			reloj = pausa_combo
 		else:
-			reloj = ritmo
+			reloj = respiro
+	elif nombre == &"cargar":
+		reloj = ritmo          # carga y rugido: la pausa deja leer el aviso del golpe fuerte
 	else:
-		reloj = ritmo
+		reloj = respiro
 	if nombre == &"cargar" or nombre == &"cargado_idle":
 		_reproducir("cargado_idle" if cargado else "idle", false)
 	else:
@@ -585,11 +650,13 @@ func _vigilar_impacto() -> void:
 	if nombre == _anim_prev and IMPACTOS.has(nombre):
 			var t: float = IMPACTOS[nombre]
 			if _pos_prev < t and pos >= t:
-				var cantidad := danio * 2 if nombre == "golpe_fuerte" else danio
-				_resolver_impacto(cantidad)
-				# VFX: al caer con el golpe fuerte, la onda sale de sus pies.
-				if nombre == "golpe_fuerte" and not muerto:
-					Vfx.onda_suelo(self, global_position, alcance_ataque * 1.25)
+				if nombre == "golpe_fuerte":
+					_resolver_golpe_fuerte(danio * 2)
+					# VFX: al caer con el golpe fuerte, la onda sale de sus pies.
+					if not muerto:
+						Vfx.onda_suelo(self, global_position, alcance_onda / 1.9)
+				else:
+					_resolver_impacto(danio)
 	_anim_prev = nombre
 	_pos_prev = pos
  
@@ -614,6 +681,42 @@ func _resolver_impacto(cantidad: int) -> void:
 	var salud = jugador.get_node_or_null("Salud")
 	if salud != null and salud.has_method("recibir_golpe"):
 		salud.recibir_golpe(cantidad)
+	Vfx.golpe(jugador, jugador.global_position + Vector3(0.0, 1.1, 0.0), jugador.global_position - global_position, "normal")
+
+
+# GOLPE FUERTE: al caer sale una onda por el piso hacia los dos lados. Daña a todo el
+# que la toque (área), se puede esquivar saltando y se puede parar con el parry,
+# que vale aunque se apriete un poco antes de que la onda llegue.
+func _resolver_golpe_fuerte(cantidad: int) -> void:
+	var jugador := get_tree().get_first_node_in_group("jugador") as Node3D
+	if jugador == null or muerto or aturdido:
+		return
+	var dif: Vector3 = jugador.global_position - global_position
+	var distancia := Vector2(dif.x, dif.z).length()
+	if distancia > alcance_onda:
+		return
+	# Cerca del cuerpo el golpe es inmediato; más lejos hay que esperar que llegue la onda.
+	var espera := maxf(distancia - alcance_ataque, 0.0) / velocidad_onda
+	if espera > 0.0:
+		await get_tree().create_timer(espera).timeout
+		if muerto or aturdido or not is_inside_tree() or not is_instance_valid(jugador):
+			return
+	# Saltando, la onda pasa por debajo.
+	if jugador.global_position.y - global_position.y > altura_salto_esquiva:
+		return
+	var parry = jugador.get_node_or_null("Parry")
+	if parry != null and parry.has_method("presionado_hace") and parry.presionado_hace(ventana_parry_fuerte):
+		aturdir()
+		# El choque se ve donde está el jugador, que es adonde llegó la onda.
+		var hacia: Vector3 = (global_position - jugador.global_position)
+		hacia.y = 0.0
+		var punto: Vector3 = jugador.global_position + hacia.normalized() * 1.0
+		parry.exito(aturdimiento, punto)
+		return
+	var salud = jugador.get_node_or_null("Salud")
+	if salud != null and salud.has_method("recibir_golpe"):
+		salud.recibir_golpe(cantidad)
+	Vfx.golpe(jugador, jugador.global_position + Vector3(0.0, 1.0, 0.0), jugador.global_position - global_position, "fuerte")
  
 
 func _parry_activo(jugador: Node) -> bool:
@@ -651,4 +754,4 @@ func _mirar_al_jugador() -> void:
 	dir.y = 0.0
 	if dir.length() > 0.1:
 		var objetivo := atan2(dir.x, dir.z)
-		modelo.global_rotation.y = lerp_angle(modelo.global_rotation.y, objetivo, minf(1.0, 8.0 * get_physics_process_delta_time()))
+		modelo.global_rotation.y = lerp_angle(modelo.global_rotation.y, objetivo, minf(1.0, 14.0 * get_physics_process_delta_time()))

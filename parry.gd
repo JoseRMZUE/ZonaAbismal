@@ -33,6 +33,7 @@ func empezar():
 	estado = Estado.ACTIVA
 	tiempo = duracion
 	print("empieza: ", tecla)
+	Vfx.parry_inicio(pj)   # VFX: se nota que el parry se está haciendo
 	
 	# enchufes: le decimos al Personaje qué hacer mientras el parry está activo
 	pj.multiplicador = 0
@@ -55,6 +56,16 @@ func esta_activa():
 	if estado == Estado.RECARGA:
 		return (recarga - tiempo) <= margen
 	return false
+
+# Para golpes de área o lentos: ¿se apretó el parry hace menos de `segundos`?
+# (mientras está activo, o hasta ese tiempo después de empezar).
+func presionado_hace(segundos: float) -> bool:
+	if estado == Estado.ACTIVA:
+		return true
+	if estado == Estado.RECARGA:
+		return duracion + (recarga - tiempo) <= segundos
+	return false
+
 
 # PARRY: un enemigo avisa que su golpe fue desviado. Prende el doble daño en
 # apuntar.gd (antes era una casilla manual del Inspector) mientras dure el aturdido.

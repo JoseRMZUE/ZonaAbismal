@@ -252,20 +252,20 @@ static func _paleta(ruta: String) -> EdgefluxPalette:
 # lado = hacia dónde mira (+1 o -1). Cada tajo cambia de sentido (de arriba a
 # abajo y luego de abajo a arriba), como el combo.
 # retraso: espera para que el arco cruce justo cuando la espada pega.
-static func tajo(desde: Node, pecho: Vector3, lado: float, retraso: float = 0.0) -> void:
+static func tajo(desde: Node, pecho: Vector3, lado: float, retraso: float = 0.0, radio: float = 1.5, segundos: float = 0.24, paleta: String = "res://addons/edgeflux_fx/palettes/steel.tres") -> void:
 	var escena = _escena(desde)
 	if escena == null:
 		return
 	if retraso > 0.001:
 		desde.get_tree().create_timer(retraso).timeout.connect(func() -> void:
 			if is_instance_valid(desde):
-				tajo(desde, pecho, lado, 0.0))
+				tajo(desde, pecho, lado, 0.0, radio, segundos, paleta))
 		return
 	var arco = EdgefluxSlash3D.new()
 	arco.free_when_finished = true
-	arco.palette = _paleta("res://addons/edgeflux_fx/palettes/steel.tres")
-	arco.radius = 1.5
-	arco.duration = 0.24
+	arco.palette = _paleta(paleta)
+	arco.radius = radio
+	arco.duration = segundos
 	arco.light_enabled = false
 	# El arco del paquete está tendido en el piso: se levanta para que quede de
 	# frente a la cámara y apunte hacia donde mira el jugador.
@@ -275,6 +275,51 @@ static func tajo(desde: Node, pecho: Vector3, lado: float, retraso: float = 0.0)
 	var contador = int(desde.get_meta("vfx_tajos", 0))
 	desde.set_meta("vfx_tajos", contador + 1)
 	arco.slash(contador % 2 == 1)
+
+
+# Al apretar el parry (acierte o no): un arco dorado delante del jugador, un
+# anillo y un destello de luz. Dura lo que dura la ventana del parry.
+static func parry_inicio(desde: Node) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	var pecho = desde.global_position + Vector3(0.0, 1.1, 0.0)
+	var lado = signf(-desde.global_basis.z.x)
+	if lado == 0.0:
+		lado = 1.0
+	# El escudo: una media luna dorada que se abre delante del jugador.
+	_escudo(escena, pecho + Vector3(lado * 0.45, 0.0, Z_FRENTE), lado)
+	tajo(desde, pecho, lado, 0.0, 1.5, 0.22, "res://vfx_paletas/dorado.tres")
+	anillo(desde, pecho + Vector3(lado * 0.6, 0.0, 0.0), Color(1.0, 0.8, 0.35, 0.95), 1.3, 0.3, false, 0.12)
+	_luz_destello(escena, pecho + Vector3(lado * 0.5, 0.2, Z_FRENTE), Color(1.0, 0.82, 0.4), 4.0, 5.0, 0.25)
+
+
+static func _escudo(escena: Node, centro: Vector3, lado: float) -> void:
+	if _shader_frente == null:
+		_shader_frente = Shader.new()
+		_shader_frente.code = SHADER_FRENTE
+	var cuadro = QuadMesh.new()
+	cuadro.size = Vector2(1.7, 2.3)
+	var material = ShaderMaterial.new()
+	material.shader = _shader_frente
+	material.set_shader_parameter("color", Color(1.0, 0.62, 0.12))
+	material.set_shader_parameter("nucleo", Color(1.0, 0.97, 0.78))
+	material.set_shader_parameter("lado", lado)
+	material.set_shader_parameter("simetrica", 1.0)
+	material.set_shader_parameter("grueso", 0.34)
+	material.set_shader_parameter("brillo", 2.1)
+	var malla = MeshInstance3D.new()
+	malla.mesh = cuadro
+	malla.material_override = material
+	malla.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	escena.add_child(malla)
+	malla.global_position = centro
+	malla.scale = Vector3(0.55, 0.7, 1.0)
+	var tween = malla.create_tween().set_parallel(true)
+	tween.tween_property(malla, "scale", Vector3(1.0, 1.0, 1.0), 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(malla, "global_position:x", centro.x + lado * 0.35, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_method(func(valor): material.set_shader_parameter("alfa", valor), 1.0, 0.0, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(malla.queue_free)
 
 
 # Onda dorada del parry: va junto a Chispas.parry (que ya hace chispas y luz).
@@ -424,8 +469,13 @@ uniform vec4 nucleo : source_color = vec4(0.88, 0.96, 1.0, 1.0);
 uniform float lado = 1.0;
 uniform float alfa = 1.0;
 uniform float grueso = 0.3;
+uniform float simetrica = 0.0;
+uniform float brillo = 1.7;
 void fragment() {
 	vec2 q = vec2((UV.x - 0.5) * 2.0 * lado, 1.0 - UV.y);
+	if (simetrica > 0.5) {
+		q.y = abs((1.0 - UV.y) * 2.0 - 1.0);
+	}
 	float fuera = q.x * q.x * 0.85 + q.y * q.y;
 	vec2 r = vec2(q.x + grueso, q.y);
 	float dentro = r.x * r.x * 0.85 + r.y * r.y;
@@ -433,7 +483,7 @@ void fragment() {
 	float calor = smoothstep(0.55, 1.0, fuera);
 	vec3 c = mix(color.rgb, nucleo.rgb, calor * 0.55);
 	float altura = 1.0 - q.y * 0.45;
-	ALBEDO = c * 1.7;
+	ALBEDO = c * brillo;
 	ALPHA = clamp(forma * altura * alfa, 0.0, 1.0);
 }
 """
@@ -509,10 +559,10 @@ static func _puas_de_piso(escena: Node, sitio: Vector3, lado: float, alcance: fl
 	material.emission_enabled = true
 	material.emission = Color(0.2, 0.5, 1.0)
 	material.emission_energy_multiplier = 0.8
-	var paso = 0.5
-	var cuantas = int(alcance / paso)
+	var separacion = 0.5
+	var cuantas = int(alcance / separacion)
 	for i in range(cuantas):
-		var x = 0.5 + float(i) * paso
+		var x = 0.5 + float(i) * separacion
 		var alto = randf_range(0.9, 1.7) * (1.15 - 0.5 * float(i) / float(cuantas))
 		var base = Node3D.new()
 		var cono = CylinderMesh.new()

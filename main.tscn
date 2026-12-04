@@ -248,6 +248,7 @@ shape = SubResource("Capsula")
 
 [node name="Parry" type="Node" parent="Personaje" unique_id=1326988459]
 script = ExtResource("3_1bvp3")
+fervor_por_parry = 15
 
 [node name="Apuntar" type="Node" parent="Personaje" unique_id=182316824]
 script = ExtResource("5_7mycd")
@@ -269,6 +270,7 @@ transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0
 
 [node name="Salud" type="Node3D" parent="Personaje" unique_id=267951272]
 script = ExtResource("8_cegan")
+vida = 10
 
 [node name="SistemaSol" type="Node" parent="." unique_id=1482822263 node_paths=PackedStringArray("sol", "entorno")]
 script = ExtResource("9_efxa6")
@@ -555,8 +557,6 @@ semilla = 5
 
 [node name="Jefe" parent="." unique_id=1263683044 instance=ExtResource("23_d13ii")]
 transform = Transform3D(1.6, 0, 0, 0, 1.6, 0, 0, 0, 1.6, 15, 7.3, 0)
-vida = 50
-vida_baja = 25
 
 [node name="Flujo" type="Node" parent="." unique_id=1900000001]
 script = ExtResource("30_flujo")
