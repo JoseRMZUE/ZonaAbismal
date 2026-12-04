@@ -26,6 +26,8 @@
 [ext_resource type="Script" uid="uid://d4jngrur1mcuo" path="res://hud.gd" id="31_hud"]
 [ext_resource type="Script" uid="uid://pjtrxgah4vly" path="res://reja.gd" id="40_reja"]
 [ext_resource type="Script" uid="uid://b3a5f64sm8cxx" path="res://plataformas_pozo.gd" id="41_pozo"]
+[ext_resource type="Script" uid="uid://qx3pnv1h28ji" path="res://trampa_fuego.gd" id="42_trampa"]
+[ext_resource type="Script" uid="uid://ccmhk5iw57gl8" path="res://cofre.gd" id="43_cofre"]
 
 [sub_resource type="ProceduralSkyMaterial" id="CieloMat"]
 
@@ -216,7 +218,7 @@ suavizado = 5.0
 limite_min = Vector2(-11.3, -10)
 limite_max = Vector2(11.3, 10)
 lateral = true
-area_mapa = Rect2(0, -7.784, 46.545, 31.091)
+area_mapa = Rect2(0, -7.784, 80, 31.091)
 
 [node name="Personaje" type="CharacterBody3D" parent="." unique_id=897854135 node_paths=PackedStringArray("camara") groups=["jugador"]]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 0)
@@ -337,6 +339,80 @@ script = ExtResource("17_checkpoint")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Checkpoint" unique_id=1222493172]
 shape = SubResource("CheckpointForma")
+
+[node name="Galeria" type="Node3D" parent="." unique_id=1557520837]
+
+[node name="Hermano2" parent="Galeria" unique_id=364160618 instance=ExtResource("11_hermano")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 61, 7.33, 0)
+
+[node name="Meta" type="Node" parent="Galeria/Hermano2" unique_id=625126224]
+script = ExtResource("18_meta")
+
+[node name="Verdugo2" parent="Galeria" unique_id=198200102 instance=ExtResource("12_dg77c")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 69, 2.909, 0)
+
+[node name="Meta" type="Node" parent="Galeria/Verdugo2" unique_id=1957809856]
+script = ExtResource("18_meta")
+
+[node name="TrampaFuego1" type="Area3D" parent="Galeria" unique_id=1549207052]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 57.5, 7.33, 0)
+script = ExtResource("42_trampa")
+
+[node name="TrampaFuego2" type="Area3D" parent="Galeria" unique_id=2086143428]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 63.5, 7.33, 0)
+script = ExtResource("42_trampa")
+desfase = 1.8
+
+[node name="TrampaFuego3" type="Area3D" parent="Galeria" unique_id=1225790453]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 68.8, 7.33, 0)
+script = ExtResource("42_trampa")
+desfase = 0.9
+
+[node name="Checkpoint2" type="Area3D" parent="Galeria" unique_id=2127812840]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 67.5, 9.33, 0)
+script = ExtResource("17_checkpoint")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Galeria/Checkpoint2" unique_id=1757958969]
+shape = SubResource("CheckpointForma")
+
+[node name="Cofre" type="Node3D" parent="Galeria" unique_id=2108215334]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 65.6, 2.909, 0)
+script = ExtResource("43_cofre")
+
+[node name="EscalonesHueco" type="Node3D" parent="Galeria" unique_id=25183995]
+script = ExtResource("41_pozo")
+posiciones = PackedVector2Array(74.2, 5.3)
+visibles_desde_el_inicio = true
+
+[node name="AntorchaG5" type="OmniLight3D" parent="Galeria" unique_id=1132794446]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 70, 4.8, -1)
+light_color = Color(0.831, 0.627, 0.09, 1)
+light_energy = 0.9
+omni_attenuation = 2.0
+
+[node name="AntorchaG1" type="OmniLight3D" parent="Galeria" unique_id=283935385]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 54.5, 11, -1)
+light_color = Color(0.831, 0.627, 0.09, 1)
+light_energy = 0.9
+omni_attenuation = 2.0
+
+[node name="AntorchaG2" type="OmniLight3D" parent="Galeria" unique_id=261972466]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 59.5, 11, -1)
+light_color = Color(0.831, 0.627, 0.09, 1)
+light_energy = 0.9
+omni_attenuation = 2.0
+
+[node name="AntorchaG3" type="OmniLight3D" parent="Galeria" unique_id=331358072]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 69, 11, -1)
+light_color = Color(0.831, 0.627, 0.09, 1)
+light_energy = 0.9
+omni_attenuation = 2.0
+
+[node name="AntorchaG4" type="OmniLight3D" parent="Galeria" unique_id=890989319]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 76, 11, -1)
+light_color = Color(0.831, 0.627, 0.09, 1)
+light_energy = 0.9
+omni_attenuation = 2.0
 
 [node name="Partida" type="Node" parent="." unique_id=1815202420]
 script = ExtResource("16_partida")
@@ -525,7 +601,7 @@ script = ExtResource("31_hud")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.35, 8.83, 0)
 script = ExtResource("40_reja")
 ancho_visual = 1.0
-aviso = "La reja está sellada: vence al Verdugo"
+aviso = "La reja está sellada: vence a todos los enemigos"
 
 [node name="EntradaSalon" type="Area3D" parent="." unique_id=1900000011]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.3, 8.8, 0)

@@ -13,7 +13,7 @@ enum Estado { ACERCARSE, RUGIR, AVISO, GOLPE, RECARGA, HUIR, ATURDIDO, MUERTO } 
 @export var alcance_golpe = 1.3
 @export var danio = 1
 @export var vida = 4          # NUEVO N3
-@export var fervor_al_morir = 20   # fervor que gana el jugador al derrotarlo
+@export var fervor_al_morir = 10   # fervor que gana el jugador al derrotarlo
 @export var vida_huida = 1    # NUEVO N3
 @export var mezcla = 0.25     # MUTANTE: segundos de transición entre animaciones
 # MUTANTE: segundo de la animación "ataque" en que la mano llega al frente

@@ -648,6 +648,200 @@ static func fervor(desde: Node, posicion: Vector3) -> void:
 # ---------------------------------------------------------------------------
 # ATAQUE ESPECIAL del jugador: espadazo de llamas (carga corta + llamarada)
 # ---------------------------------------------------------------------------
+# Trampas de fuego del suelo (la galería nueva)
+# ---------------------------------------------------------------------------
+
+# Columna de llamas que sube del suelo: ancha abajo, fina arriba, con lenguas que
+# corren hacia arriba. "altura" (0 a 1) la hace crecer; "alfa" la apaga.
+const SHADER_COLUMNA = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform float alfa = 1.0;
+uniform float altura = 1.0;
+uniform float intensidad = 1.8;
+float azar(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float ruido(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(azar(i), azar(i + vec2(1.0, 0.0)), f.x), mix(azar(i + vec2(0.0, 1.0)), azar(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.55;
+	for (int i = 0; i < 4; i++) {
+		v += a * ruido(p);
+		p = p * 2.03 + vec2(3.1, 5.7);
+		a *= 0.5;
+	}
+	return v;
+}
+void fragment() {
+	float x = (UV.x - 0.5) * 2.0;
+	float h = 1.0 - UV.y;                       // 0 en el suelo, 1 arriba
+	float y = h / max(altura, 0.05);
+	float n = fbm(vec2(x * 2.6, y * 2.4 - TIME * 5.5));
+	float ancho = mix(0.8, 0.1, pow(clamp(y, 0.0, 1.0), 0.75)) * (0.7 + 0.6 * n);
+	float cuerpo = smoothstep(ancho, ancho * 0.3, abs(x)) * smoothstep(1.0, 0.6, y) * step(h, altura);
+	float calor = cuerpo * (1.35 - 0.85 * y + 0.5 * n);
+	vec3 c = mix(vec3(0.5, 0.05, 0.0), vec3(1.0, 0.35, 0.03), smoothstep(0.1, 0.55, calor));
+	c = mix(c, vec3(1.0, 0.8, 0.25), smoothstep(0.55, 0.95, calor));
+	c = mix(c, vec3(1.0, 0.97, 0.85), smoothstep(1.0, 1.35, calor));
+	ALBEDO = c * intensidad;
+	ALPHA = clamp(cuerpo * 1.5, 0.0, 1.0) * alfa;
+}
+"""
+
+static var _shader_columna: Shader = null
+
+
+# Aviso de la trampa: una grieta del suelo se pone al rojo vivo y saltan brasas.
+# Dura "segundos" y se borra sola.
+static func trampa_aviso(desde: Node, pos: Vector3, ancho: float, segundos: float) -> Node3D:
+	var escena = _escena(desde)
+	if escena == null:
+		return null
+	var raiz = Node3D.new()
+	escena.add_child(raiz)
+	raiz.global_position = pos + Vector3(0.0, 0.0, Z_FRENTE)
+	var grieta = MeshInstance3D.new()
+	var cuadro = QuadMesh.new()
+	cuadro.size = Vector2(ancho * 1.8, 0.85)
+	var material = StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.albedo_texture = _textura_suave()
+	material.albedo_color = Color(1.0, 0.3, 0.05, 0.0)
+	cuadro.material = material
+	grieta.mesh = cuadro
+	grieta.position = Vector3(0.0, 0.18, 0.0)
+	grieta.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	raiz.add_child(grieta)
+	var luz = OmniLight3D.new()
+	luz.light_color = Color(1.0, 0.4, 0.1)
+	luz.light_energy = 0.0
+	luz.omni_range = 4.0
+	luz.shadow_enabled = false
+	luz.position = Vector3(0.0, 0.6, 0.6)
+	raiz.add_child(luz)
+	var brasas = CPUParticles3D.new()
+	brasas.local_coords = true
+	brasas.amount = 14
+	brasas.lifetime = 0.7
+	brasas.direction = Vector3.UP
+	brasas.spread = 22.0
+	brasas.initial_velocity_min = 0.6
+	brasas.initial_velocity_max = 1.8
+	brasas.gravity = Vector3(0, 0.6, 0)
+	brasas.scale_amount_min = 0.06
+	brasas.scale_amount_max = 0.14
+	brasas.scale_amount_curve = _curva(1.0, 0.1)
+	brasas.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	brasas.emission_box_extents = Vector3(ancho * 0.5, 0.05, 0.1)
+	var malla = QuadMesh.new()
+	malla.size = Vector2(1.0, 1.0)
+	var mat_brasa = StandardMaterial3D.new()
+	mat_brasa.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_brasa.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_brasa.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat_brasa.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_brasa.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat_brasa.billboard_keep_scale = true
+	mat_brasa.vertex_color_use_as_albedo = true
+	mat_brasa.albedo_texture = _textura_suave()
+	malla.material = mat_brasa
+	brasas.mesh = malla
+	var degradado = Gradient.new()
+	degradado.colors = PackedColorArray([Color(1.0, 0.7, 0.2, 1.0), Color(1.0, 0.2, 0.02, 0.0)])
+	brasas.color_ramp = degradado
+	raiz.add_child(brasas)
+	brasas.emitting = true
+	var tween = raiz.create_tween().set_parallel(true)
+	tween.tween_property(material, "albedo_color:a", 1.0, segundos).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_property(luz, "light_energy", 2.4, segundos).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(raiz.queue_free)
+	return raiz
+
+
+# La erupción: una columna de llamas que sube del suelo, brasas y un temblor corto.
+static func trampa_llamas(desde: Node, pos: Vector3, ancho: float, alto: float, segundos: float) -> Node3D:
+	var escena = _escena(desde)
+	if escena == null:
+		return null
+	if _shader_columna == null:
+		_shader_columna = Shader.new()
+		_shader_columna.code = SHADER_COLUMNA
+	var raiz = Node3D.new()
+	escena.add_child(raiz)
+	raiz.global_position = pos + Vector3(0.0, 0.0, Z_FRENTE)
+	var cuadro = QuadMesh.new()
+	cuadro.size = Vector2(ancho * 1.9, alto)
+	var material = ShaderMaterial.new()
+	material.shader = _shader_columna
+	material.set_shader_parameter("altura", 0.05)
+	material.set_shader_parameter("alfa", 1.0)
+	var malla = MeshInstance3D.new()
+	malla.mesh = cuadro
+	malla.material_override = material
+	malla.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	malla.position = Vector3(0.0, alto * 0.5, 0.0)
+	raiz.add_child(malla)
+	var luz = OmniLight3D.new()
+	luz.light_color = Color(1.0, 0.5, 0.15)
+	luz.light_energy = 4.5
+	luz.omni_range = 6.5
+	luz.shadow_enabled = false
+	luz.position = Vector3(0.0, alto * 0.4, 0.8)
+	raiz.add_child(luz)
+	var chispas = CPUParticles3D.new()
+	chispas.local_coords = false
+	chispas.amount = 40
+	chispas.lifetime = 0.8
+	chispas.direction = Vector3.UP
+	chispas.spread = 28.0
+	chispas.initial_velocity_min = 2.5
+	chispas.initial_velocity_max = 7.0
+	chispas.gravity = Vector3(0, -3.0, 0)
+	chispas.scale_amount_min = 0.07
+	chispas.scale_amount_max = 0.18
+	chispas.scale_amount_curve = _curva(1.0, 0.1)
+	chispas.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	chispas.emission_box_extents = Vector3(ancho * 0.4, 0.05, 0.1)
+	var malla_chispa = QuadMesh.new()
+	malla_chispa.size = Vector2(1.0, 1.0)
+	var mat_chispa = StandardMaterial3D.new()
+	mat_chispa.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_chispa.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_chispa.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat_chispa.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_chispa.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat_chispa.billboard_keep_scale = true
+	mat_chispa.vertex_color_use_as_albedo = true
+	mat_chispa.albedo_texture = _textura_suave()
+	malla_chispa.material = mat_chispa
+	chispas.mesh = malla_chispa
+	var degradado = Gradient.new()
+	degradado.colors = PackedColorArray([Color(1.0, 0.85, 0.35, 1.0), Color(1.0, 0.25, 0.02, 0.0)])
+	chispas.color_ramp = degradado
+	raiz.add_child(chispas)
+	chispas.emitting = true
+	sacudir(desde, 0.05, 0.18)
+	var tween = raiz.create_tween()
+	tween.tween_method(func(v): material.set_shader_parameter("altura", v), 0.05, 1.0, 0.16)
+	tween.tween_interval(maxf(segundos - 0.45, 0.05))
+	tween.tween_method(func(v): material.set_shader_parameter("alfa", v), 1.0, 0.0, 0.3)
+	tween.parallel().tween_property(luz, "light_energy", 0.0, 0.3)
+	tween.tween_callback(func() -> void: chispas.emitting = false)
+	tween.tween_interval(0.8)
+	tween.tween_callback(raiz.queue_free)
+	return raiz
+
+
+# ---------------------------------------------------------------------------
 
 const PALETA_FUEGO = "res://vfx_paletas/fuego.tres"
 

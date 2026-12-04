@@ -880,6 +880,8 @@ func _aviso_interactuar(vp, fuente):
 	var texto = "Mantén E: absorber " + que + "  +" + str(cant) + " puntos"
 	if vida > 0:
 		texto += ", +" + str(vida) + " vida"
+	if "texto_interaccion" in obj:     # otros interactivos (el cofre) traen su propio texto
+		texto = obj.texto_interaccion
 	var tam = 20
 	var ancho = fuente.get_string_size(texto, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
 	var bx = vp.x / 2.0 - ancho / 2.0 - 14

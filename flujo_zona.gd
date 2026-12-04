@@ -2,7 +2,7 @@ extends Node
 # El hilo de la zona (plan de trabajo, Sesión 5 · lo conecta José David).
 # Sin editar los archivos de nadie, enchufa las piezas que ya existen:
 #
-#   Verdugo caído                       ->  se abre la Reja del túnel
+#   Los 4 enemigos caídos               ->  se abre la Reja del túnel
 #   El jugador entra al salón            ->  la Reja se cierra detrás (pelea del jefe)
 #   Jefe vencido (señal jefe_vencido)   ->  GANA la partida (+100 puntos),
 #                                           se abre la Reja y aparecen las
@@ -14,6 +14,8 @@ extends Node
 # Solo vencer al último enemigo gana el juego: matar a los dos primeros
 # únicamente abre el paso al salón de las gárgolas.
 # La reja queda abierta aunque el jefe mate al jugador: al reaparecer se reabre.
+# La galería de la derecha (trampas de fuego, un Hermano y otro Verdugo en la cámara
+# de abajo) NO es opcional: hay que vencer a todos para abrir la reja del jefe.
 
 @export var ruta_partida: NodePath = ^"../Partida"
 @export var ruta_reja: NodePath = ^"../Reja"
@@ -21,7 +23,11 @@ extends Node
 @export var ruta_plataformas: NodePath = ^"../PlataformasPozo"
 @export var ruta_puerta_bosque: NodePath = ^"../Puertas/PuertaAlBosque"
 @export var ruta_jefe: NodePath = ^"../Jefe"
-@export var ruta_verdugo: NodePath = ^"../SalaB/Verdugo"
+# Todos estos enemigos hay que vencerlos para que se abra la reja del jefe:
+# Hermano, Verdugo, el Hermano de la galería y el Verdugo de la cámara de abajo.
+@export var rutas_guardianes: Array[NodePath] = [
+	^"../SalaA/Hermano", ^"../SalaB/Verdugo", ^"../Galeria/Hermano2", ^"../Galeria/Verdugo2"]
+@export var ruta_checkpoint_base: NodePath = ^"../Checkpoint"
 
 var partida = null
 var reja = null
@@ -29,8 +35,10 @@ var entrada_salon = null
 var plataformas = null
 var puerta_bosque = null
 var jefe = null
-var verdugo = null
-var verdugo_cayo = false
+var guardianes: Array = []
+var faltan = 0
+var checkpoint_base = null
+var verdugo_cayo = false          # true cuando ya cayeron todos los guardianes
 var jefe_aturdido_antes = false
 var jefe_vencido_ya = false
 var radio_jefe = 16.0     # hasta dónde despierta el jefe (se guarda para dormirlo y despertarlo)
@@ -43,12 +51,16 @@ func _ready():
 	plataformas = get_node_or_null(ruta_plataformas)
 	puerta_bosque = get_node_or_null(ruta_puerta_bosque)
 	jefe = get_node_or_null(ruta_jefe)
-	verdugo = get_node_or_null(ruta_verdugo)
+	checkpoint_base = get_node_or_null(ruta_checkpoint_base)
 	if partida == null:
 		push_warning("FlujoZona: no encuentro la Partida")
 		return
-	if verdugo != null:
-		verdugo.tree_exiting.connect(_verdugo_saliendo)
+	for ruta in rutas_guardianes:
+		var g = get_node_or_null(ruta)
+		if g != null:
+			guardianes.append(g)
+			g.tree_exiting.connect(_guardian_saliendo.bind(g))
+	faltan = guardianes.size()
 	partida.jugador_revivio.connect(_jugador_revivio)
 	if entrada_salon != null:
 		entrada_salon.body_entered.connect(_entro_al_salon)
@@ -64,7 +76,7 @@ func _ready():
 
 func _objetivo_inicial():
 	get_tree().call_group("hud", "poner_objetivo",
-		"Derrota a los enemigos para cruzar el laberinto")
+		"Derrota a todos los enemigos para cruzar el templo")
 
 
 func _physics_process(_delta):
@@ -77,17 +89,21 @@ func _physics_process(_delta):
 		jefe_aturdido_antes = jefe.aturdido
 
 
-# El Verdugo sale del árbol al morir (queue_free); si es porque se cierra o se
+# Un guardián sale del árbol al morir (queue_free); si es porque se cierra o se
 # recarga la escena, no cuenta.
-func _verdugo_saliendo():
-	if verdugo_cayo or verdugo == null or not verdugo.is_queued_for_deletion():
+func _guardian_saliendo(g):
+	if verdugo_cayo or not is_instance_valid(g) or not g.is_queued_for_deletion():
 		return
 	if partida == null or partida.estado != partida.Estado.JUGANDO:
+		return
+	faltan -= 1
+	if faltan > 0:
+		get_tree().call_group("hud", "mensaje", "Quedan %d enemigos para abrir la reja" % faltan, 3.0)
 		return
 	_guardianes_caidos()
 
 
-# Al reaparecer tras morir: si el Verdugo ya cayó la reja tiene que estar abierta.
+# Al reaparecer tras morir: si ya cayeron todos los guardianes la reja tiene que estar abierta.
 func _jugador_revivio():
 	if verdugo_cayo and reja != null:
 		reja.abrir()
@@ -103,7 +119,7 @@ func _dormir_jefe():
 
 func _guardianes_caidos():
 	verdugo_cayo = true
-	print("flujo: el Verdugo cayó, se abre la reja del túnel")
+	print("flujo: cayeron los 4 guardianes, se abre la reja del túnel")
 	if reja != null:
 		reja.abrir()
 	get_tree().call_group("hud", "mensaje", "La reja del túnel se abrió", 3.5)
@@ -121,6 +137,10 @@ func _entro_al_salon(cuerpo):
 	# La reja se cierra detrás: la pelea es aquí dentro, y el jefe despierta.
 	if reja != null:
 		reja.cerrar()
+	# Si pasó antes por la galería, su checkpoint queda lejos del jefe: al morir
+	# aquí se reaparece en el checkpoint de la zona, no al fondo de la galería.
+	if checkpoint_base != null:
+		partida.guardar_checkpoint(checkpoint_base.global_position)
 	if jefe != null and "radio_activacion" in jefe:
 		jefe.radio_activacion = radio_jefe
 	get_tree().call_group("hud", "poner_objetivo", "Derrota al Jefe: usa el parry y triplica tu daño")
