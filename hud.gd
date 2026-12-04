@@ -460,7 +460,7 @@ func _barra_jefe_visible():
 	return jefe != null and is_instance_valid(jefe) and ("jugador_en_sala" in jefe) and jefe.jugador_en_sala and not jefe.muerto
 
 
-func _barra_vida_jefe(wu, vp, fuente):
+func _barra_vida_jefe(wu, vp):
 	if jefe == null or not is_instance_valid(jefe):
 		return
 	if not ("jugador_en_sala" in jefe) or not jefe.jugador_en_sala or jefe.muerto:
@@ -537,14 +537,14 @@ func _barra_vida_jefe(wu, vp, fuente):
 	_texto_px(valor, x + ancho - 19 - _ancho_px(valor), py + 1, ORO_CLARO)
 
 
-func _aviso_ataque_jefe(wu, vp):
+func _aviso_ataque_jefe(wu):
 	if aviso_jefe_t <= 0.0 or aviso_jefe_texto == "":
 		return
 	if jefe == null or not is_instance_valid(jefe) or not jefe.jugador_en_sala or jefe.muerto:
 		return
 	var ancho_texto = _ancho_px(aviso_jefe_texto)
 	var ancho = ancho_texto + 38
-	var x = (wu - ancho) / 2
+	var x = floori((wu - ancho) / 2.0)
 	# Zona superior central, separada de la barra de vida del jefe.
 	var y = 38
 	var intensidad = 0.72 + 0.28 * sin(t * 14.0)
@@ -554,7 +554,7 @@ func _aviso_ataque_jefe(wu, vp):
 	_r(x, y - 1, ancho, 7, Color("#3A1720"))
 	# Franjas de peligro en la base del panel.
 	for franja in range(0, ancho, 6):
-		if int(franja / 6) % 2 == 0:
+		if floori(franja / 6.0) % 2 == 0:
 			_r(x + franja, y + 6, 4, 1, ORO_CLARO)
 	_icono_peligro(x + 3, y - 1, borde)
 	_icono_peligro(x + ancho - 12, y - 1, borde)
@@ -625,8 +625,8 @@ func _dibujar():
 	var vp = get_viewport().get_visible_rect().size
 	var wu = int(vp.x / p)
 	var fuente = fuente_ui
-	_barra_vida_jefe(wu, vp, fuente)
-	_aviso_ataque_jefe(wu, vp)
+	_barra_vida_jefe(wu, vp)
+	_aviso_ataque_jefe(wu)
 	_indicador_parry(wu)
 
 	# --- vida y fervor (arriba a la izquierda) -------------------------------

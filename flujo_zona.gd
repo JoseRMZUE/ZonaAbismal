@@ -43,7 +43,7 @@ func _ready():
 
 func _objetivo_inicial():
 	get_tree().call_group("hud", "poner_objetivo",
-		"Vence a The Hollow Kin y a The Ashen Headsman para abrir el paso")
+		"Derrota a los enemigos para cruzar el laberinto")
 
 
 func _physics_process(_delta):
