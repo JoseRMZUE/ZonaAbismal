@@ -28,6 +28,7 @@
 [ext_resource type="Script" uid="uid://b3a5f64sm8cxx" path="res://plataformas_pozo.gd" id="41_pozo"]
 [ext_resource type="Script" uid="uid://qx3pnv1h28ji" path="res://trampa_fuego.gd" id="42_trampa"]
 [ext_resource type="Script" uid="uid://ccmhk5iw57gl8" path="res://cofre.gd" id="43_cofre"]
+[ext_resource type="Script" uid="uid://dnw76url2ynej" path="res://ambiente.gd" id="99_amb"]
 
 [sub_resource type="ProceduralSkyMaterial" id="CieloMat"]
 
@@ -611,3 +612,6 @@ shape = SubResource("BoxShape3D_entrada")
 
 [node name="PlataformasPozo" type="Node3D" parent="." unique_id=1900000013]
 script = ExtResource("41_pozo")
+
+[node name="Ambiente" type="AudioStreamPlayer" parent="." unique_id=1747302911]
+script = ExtResource("99_amb")

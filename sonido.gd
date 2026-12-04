@@ -8,12 +8,12 @@ const CARPETA = "res://Audio/"
 #  - Si hay varios archivos, elige uno al azar: un golpe repetido no suena
 #    siempre idéntico.
 const BANCO = {
-	"rugido_verdugo": {"archivos": ["rugido_verdugo"], "db": 0.0},
-	"rugido_hermano": {"archivos": ["rugido_hermano"], "db": 0.0},
-	"rugido_jefe": {"archivos": ["rugido_jefe"], "db": 0.0},
-	"rugido_corto_jefe": {"archivos": ["rugido_corto_jefe"], "db": 0.0},
-	"ataque_verdugo": {"archivos": ["ataque_verdugo"], "db": -1.0},
-	"ataque_hermano": {"archivos": ["ataque_hermano"], "db": -1.0},
+	"rugido_verdugo": {"archivos": ["rugido_verdugo"], "db": -5.0},
+	"rugido_hermano": {"archivos": ["rugido_hermano"], "db": -8.0},
+	"rugido_jefe": {"archivos": ["rugido_jefe"], "db": -7.0},
+	"rugido_corto_jefe": {"archivos": ["rugido_corto_jefe"], "db": -8.0},
+	"ataque_verdugo": {"archivos": ["ataque_verdugo"], "db": -3.0},
+	"ataque_hermano": {"archivos": ["ataque_hermano"], "db": -3.0},
 	"golpe_recibido": {"archivos": ["golpe_recibido"], "db": 0.0},
 	"espada_aire": {"archivos": ["espada_aire_1", "espada_aire_2", "espada_aire_3"], "db": -4.0},
 	"espada_golpe": {"archivos": ["espada_golpe_1", "espada_golpe_2", "espada_golpe_3"], "db": 0.0},
