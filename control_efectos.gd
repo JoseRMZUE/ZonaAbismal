@@ -40,6 +40,37 @@ func _process(delta):
 			material.set_shader_parameter("color_flash", color_parry)
 			intensidad = nivel
 	material.set_shader_parameter("intensidad", intensidad)
+	if quemando and _material_quema != null:
+		_t_quema += delta
+		_material_quema.set_shader_parameter("progreso", clampf(_t_quema / _dur_quema, 0.0, 1.0))
+
+
+# CALCINADO: el cuerpo se quema de los pies a la cabeza y queda en carbón. Se
+# llama al final de la muerte; cuando termina, el enemigo se deshace en ceniza.
+var quemando = false
+var _t_quema = 0.0
+var _dur_quema = 1.0
+var _material_quema = null
+
+func quemar(segundos):
+	if quemando:
+		return
+	quemando = true
+	_t_quema = 0.0
+	_dur_quema = maxf(segundos, 0.1)
+	var padre = get_parent()
+	var alto = 0.0
+	var mallas = padre.find_children("*", "MeshInstance3D", true, false)
+	for malla in mallas:
+		var caja = malla.global_transform * malla.get_aabb()
+		alto = maxf(alto, caja.end.y - padre.global_position.y)
+	_material_quema = ShaderMaterial.new()
+	_material_quema.shader = load("res://quemar_objeto.gdshader")
+	_material_quema.set_shader_parameter("base_y", padre.global_position.y)
+	_material_quema.set_shader_parameter("alto", clampf(alto, 0.5, 5.0))
+	_material_quema.set_shader_parameter("progreso", 0.0)
+	for malla in mallas:
+		malla.material_overlay = _material_quema
 
 
 func mantener(color):
