@@ -645,6 +645,249 @@ static func fervor(desde: Node, posicion: Vector3) -> void:
 	anillo(desde, sitio, Color(0.65, 0.35, 1.0, 0.8), 1.3, 0.45, false, 0.1)
 
 
+# ---------------------------------------------------------------------------
+# ATAQUE ESPECIAL del jugador: espadazo de llamas (carga corta + llamarada)
+# ---------------------------------------------------------------------------
+
+const PALETA_FUEGO = "res://vfx_paletas/fuego.tres"
+
+# La llamarada: una media luna de fuego con lenguas que se agitan hacia atrás.
+# El calor (negro-rojo-naranja-amarillo-blanco) sale del ruido; no usa texturas.
+const SHADER_LLAMA = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform float lado = 1.0;
+uniform float alfa = 1.0;
+uniform float intensidad = 1.7;
+float azar(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float ruido(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(azar(i), azar(i + vec2(1.0, 0.0)), f.x), mix(azar(i + vec2(0.0, 1.0)), azar(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.55;
+	for (int i = 0; i < 4; i++) {
+		v += a * ruido(p);
+		p = p * 2.03 + vec2(7.3, 1.7);
+		a *= 0.5;
+	}
+	return v;
+}
+void fragment() {
+	vec2 q = vec2((UV.x - 0.5) * 2.0 * lado, (0.5 - UV.y) * 2.0);
+	// Las lenguas corren hacia atrás (contra el avance) y suben un poco.
+	vec2 flujo = vec2(q.x * 2.6 + TIME * 6.0, q.y * 2.2 - TIME * 1.2);
+	float n = fbm(flujo);
+	float fuera = q.x * q.x * 0.8 + q.y * q.y;
+	vec2 r = vec2(q.x + 0.5, q.y * 1.05);
+	float dentro = r.x * r.x * 0.8 + r.y * r.y;
+	float cuerpo = smoothstep(1.0, 0.55, fuera) * smoothstep(0.5, 0.98, dentro);
+	// La cola: lenguas que se estiran hacia atrás desde la media luna.
+	float cola = smoothstep(0.0, -0.45, q.x) * smoothstep(-1.0, -0.55, q.x) * smoothstep(0.85, 0.15, abs(q.y)) * smoothstep(0.35, 0.8, n) * 0.9;
+	float calor = clamp(cuerpo * (0.55 + 0.9 * n) + cola * 0.6, 0.0, 1.4);
+	float forma = clamp(cuerpo * (0.4 + 1.2 * n) + cola, 0.0, 1.0);
+	vec3 c = mix(vec3(0.45, 0.04, 0.0), vec3(1.0, 0.35, 0.03), smoothstep(0.1, 0.5, calor));
+	c = mix(c, vec3(1.0, 0.8, 0.25), smoothstep(0.5, 0.9, calor));
+	c = mix(c, vec3(1.0, 0.98, 0.85), smoothstep(0.95, 1.3, calor));
+	ALBEDO = c * intensidad;
+	ALPHA = clamp(forma * 1.4, 0.0, 1.0) * alfa;
+}
+"""
+
+static var _shader_llama: Shader = null
+
+
+# Crea la llamarada y la devuelve para que quien la dispara la mueva. Lleva su
+# luz y un rastro de brasas; se apaga con fin_llamarada().
+static func llamarada(desde: Node, posicion: Vector3, lado: float) -> Node3D:
+	var escena = _escena(desde)
+	if escena == null:
+		return null
+	if _shader_llama == null:
+		_shader_llama = Shader.new()
+		_shader_llama.code = SHADER_LLAMA
+	var raiz = Node3D.new()
+	var cuadro = QuadMesh.new()
+	cuadro.size = Vector2(3.4, 3.0)
+	var material = ShaderMaterial.new()
+	material.shader = _shader_llama
+	material.set_shader_parameter("lado", lado)
+	var malla = MeshInstance3D.new()
+	malla.name = "Fuego"
+	malla.mesh = cuadro
+	malla.material_override = material
+	malla.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	malla.position = Vector3(-lado * 0.9, 0.0, 0.0)
+	raiz.add_child(malla)
+	var luz = OmniLight3D.new()
+	luz.name = "Luz"
+	luz.light_color = Color(1.0, 0.55, 0.2)
+	luz.light_energy = 3.5
+	luz.omni_range = 7.0
+	luz.shadow_enabled = false
+	raiz.add_child(luz)
+	# Rastro de brasas: se quedan en el mundo mientras la llama sigue de largo.
+	var brasas = CPUParticles3D.new()
+	brasas.name = "Brasas"
+	brasas.local_coords = false
+	brasas.amount = 48
+	brasas.lifetime = 0.55
+	brasas.direction = Vector3(-lado, 0.35, 0.0)
+	brasas.spread = 38.0
+	brasas.initial_velocity_min = 1.0
+	brasas.initial_velocity_max = 4.0
+	brasas.gravity = Vector3(0, 2.5, 0)
+	brasas.scale_amount_min = 0.1
+	brasas.scale_amount_max = 0.24
+	brasas.scale_amount_curve = _curva(1.0, 0.1)
+	brasas.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	brasas.emission_box_extents = Vector3(0.2, 1.1, 0.3)
+	var malla_brasa = QuadMesh.new()
+	malla_brasa.size = Vector2(1.0, 1.0)
+	var mat_brasa = StandardMaterial3D.new()
+	mat_brasa.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_brasa.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_brasa.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat_brasa.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_brasa.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat_brasa.billboard_keep_scale = true
+	mat_brasa.vertex_color_use_as_albedo = true
+	mat_brasa.albedo_texture = _textura_suave()
+	malla_brasa.material = mat_brasa
+	brasas.mesh = malla_brasa
+	var degradado = Gradient.new()
+	degradado.colors = PackedColorArray([Color(1.0, 0.8, 0.3, 1.0), Color(1.0, 0.25, 0.02, 0.0)])
+	brasas.color_ramp = degradado
+	raiz.add_child(brasas)
+	escena.add_child(raiz)
+	raiz.global_position = posicion + Vector3(0.0, 0.0, Z_FRENTE)
+	brasas.emitting = true
+	return raiz
+
+
+# La llamarada se acaba: se apaga, deja de soltar brasas y se borra sola.
+static func fin_llamarada(llama: Node3D) -> void:
+	if llama == null or not is_instance_valid(llama):
+		return
+	var malla = llama.get_node_or_null("Fuego") as MeshInstance3D
+	var luz = llama.get_node_or_null("Luz") as OmniLight3D
+	var brasas = llama.get_node_or_null("Brasas") as CPUParticles3D
+	if brasas != null:
+		brasas.emitting = false
+	var tween = llama.create_tween().set_parallel(true)
+	if malla != null:
+		var material = malla.material_override as ShaderMaterial
+		tween.tween_method(func(v): material.set_shader_parameter("alfa", v), 1.0, 0.0, 0.25)
+	if luz != null:
+		tween.tween_property(luz, "light_energy", 0.0, 0.25)
+	tween.chain().tween_interval(0.6)
+	tween.chain().tween_callback(llama.queue_free)
+
+
+# La carga: brasas que se meten hacia el pecho, un brillo que crece y una luz que sube.
+static func carga_especial(desde: Node, lado: float, segundos: float) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	var pecho = desde.global_position + Vector3(lado * 0.35, 1.15, Z_FRENTE)
+	var brasas = CPUParticles3D.new()
+	brasas.local_coords = true
+	brasas.one_shot = false
+	brasas.amount = 80
+	brasas.lifetime = 0.28
+	brasas.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE_SURFACE
+	brasas.emission_sphere_radius = 1.5
+	brasas.direction = Vector3.ZERO
+	brasas.spread = 180.0
+	brasas.initial_velocity_min = 0.0
+	brasas.initial_velocity_max = 0.5
+	brasas.radial_accel_min = -34.0
+	brasas.radial_accel_max = -34.0
+	brasas.gravity = Vector3.ZERO
+	brasas.scale_amount_min = 0.16
+	brasas.scale_amount_max = 0.34
+	brasas.scale_amount_curve = _curva(0.6, 1.0)
+	var malla = QuadMesh.new()
+	malla.size = Vector2(1.0, 1.0)
+	var material = StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	material.billboard_keep_scale = true
+	material.vertex_color_use_as_albedo = true
+	material.albedo_texture = _textura_suave()
+	malla.material = material
+	brasas.mesh = malla
+	var degradado = Gradient.new()
+	degradado.colors = PackedColorArray([Color(1.0, 0.45, 0.08, 0.0), Color(1.0, 0.85, 0.35, 1.0)])
+	brasas.color_ramp = degradado
+	escena.add_child(brasas)
+	brasas.global_position = pecho
+	brasas.emitting = true
+	desde.get_tree().create_timer(segundos).timeout.connect(func() -> void:
+		if is_instance_valid(brasas):
+			brasas.emitting = false
+			brasas.get_tree().create_timer(0.4).timeout.connect(brasas.queue_free))
+	# El brillo que se va juntando en el arma.
+	_rafaga(escena, pecho, {
+		"cantidad": 1, "vida": segundos, "direccion": Vector3.UP, "apertura": 0.0,
+		"v_min": 0.0, "v_max": 0.0, "tam_min": 1.5, "tam_max": 1.5, "tam_inicio": 0.15, "tam_fin": 1.0,
+		"brillo": true,
+		"desde_color": Color(1.0, 0.5, 0.1, 0.2), "hasta_color": Color(1.0, 0.85, 0.4, 0.9)})
+	# La luz sube mientras carga.
+	var luz = OmniLight3D.new()
+	luz.light_color = Color(1.0, 0.55, 0.2)
+	luz.light_energy = 0.0
+	luz.omni_range = 6.0
+	luz.shadow_enabled = false
+	escena.add_child(luz)
+	luz.global_position = pecho
+	var tween = luz.create_tween()
+	tween.tween_property(luz, "light_energy", 4.5, segundos).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_property(luz, "light_energy", 0.0, 0.2)
+	tween.tween_callback(luz.queue_free)
+
+
+# Lanzar el espadazo: destello de fuego en el pecho, anillo y un tajo grande de llamas.
+static func lanzar_especial(desde: Node, lado: float) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	var pecho = desde.global_position + Vector3(0.0, 1.1, 0.0)
+	tajo(desde, pecho, lado, 0.03, 2.9, 0.3, PALETA_FUEGO)
+	anillo(desde, pecho + Vector3(lado * 0.8, 0.0, 0.0), Color(1.0, 0.5, 0.12, 0.95), 2.0, 0.35, false, 0.12)
+	_luz_destello(escena, pecho + Vector3(lado * 0.8, 0.2, Z_FRENTE), Color(1.0, 0.55, 0.2), 5.0, 8.0, 0.3)
+	sacudir(desde, 0.1, 0.25)
+
+
+# Donde pega la llama: chispazo de fuego, brasas y un temblor corto.
+static func impacto_fuego(desde: Node, posicion: Vector3, lado: float) -> void:
+	var escena = _escena(desde)
+	if escena == null:
+		return
+	var impacto = EdgefluxHit3D.new()
+	impacto.style = EdgefluxHit3D.Style.CRITICAL
+	impacto.size = 1.5
+	impacto.palette = _paleta(PALETA_FUEGO)
+	impacto.free_when_finished = true
+	impacto.light_energy = 2.0
+	escena.add_child(impacto)
+	impacto.hit(posicion + Vector3(0.0, 0.0, Z_FRENTE), Vector3(-lado, 0.2, 0.0))
+	_rafaga(escena, posicion + Vector3(0.0, 0.0, Z_FRENTE), {
+		"cantidad": 22, "vida": 0.6, "direccion": Vector3(lado, 0.4, 0.0), "apertura": 55.0,
+		"v_min": 3.0, "v_max": 8.0, "gravedad": Vector3(0, -10, 0), "brillo": true,
+		"tam_min": 0.08, "tam_max": 0.18, "tam_fin": 0.3,
+		"desde_color": Color(1.0, 0.8, 0.3, 1.0), "hasta_color": Color(1.0, 0.25, 0.02, 0.0)})
+	sacudir(desde, 0.07, 0.16)
+
+
 # El rugido del jefe: un anillo bajo y polvo que se levanta alrededor de sus pies.
 static func rugido(desde: Node, pies: Vector3) -> void:
 	var escena = _escena(desde)

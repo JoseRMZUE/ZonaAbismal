@@ -731,7 +731,7 @@ func _dibujar():
 	if lleno:
 		pulso = 0.5 + 0.5 * sin(t * 7.0)
 	_barra(12, 31, 66, 9, fervor_mostrado / 100.0, VIOLETA, PISTA_VIOLETA, 1,
-		str(fervor) + "/100", "LISTA" if lleno else "FERVOR", pulso)
+		str(fervor) + "/100", "LISTA [L]" if lleno else "FERVOR", pulso)
 
 	# --- ceniza (arriba a la derecha) ---------------------------------------
 	var puntos = int(partida.puntos)

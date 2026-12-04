@@ -48,6 +48,7 @@ const RUIDO = [0.0, 2.0, 0.0]
 var multiplicador = 1.0     # 1 = rapidez normal, 0.5 = la mitad, 0 = quieto
 var empuje = Vector3.ZERO   # velocidad extra en m/s (dash, retroceso)
 var accion = ""             # animación de la acción; "" = ninguna
+var pose_especial = ""      # clip que se mantiene mientras carga el ataque especial (especial.gd)
 var avance = 0.0
 var estado = Estado.QUIETO
 var ruido = 0.0
@@ -104,6 +105,13 @@ func _ready():
 	rot_antes = rotation.y
 	_aclarar_modelo()
 	call_deferred("_conectar")
+	# El ataque especial vive en su propio script (especial.gd): se crea aquí
+	# para no tener que tocar la escena.
+	if get_node_or_null("Especial") == null:
+		var nodo_especial = Node.new()
+		nodo_especial.name = "Especial"
+		nodo_especial.set_script(load("res://especial.gd"))
+		add_child(nodo_especial)
 
 
 # Cambia el material de cada malla por el de armadura plateada (el original
@@ -230,6 +238,12 @@ func animar(delta, lado):
 			_poner("golpeado", 0.05, 1.4)
 		vida_antes = salud.vida
 	if t_golpeado > 0.0:
+		_cerrar_vuelo(en_piso)
+		return
+
+	# 1b. Cargando el ataque especial: se queda en su pose hasta soltarlo.
+	if pose_especial != "":
+		_poner(pose_especial, 0.08, 1.0)
 		_cerrar_vuelo(en_piso)
 		return
 
