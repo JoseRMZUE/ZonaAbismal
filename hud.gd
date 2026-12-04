@@ -15,6 +15,8 @@ const MARCO_JEFE = Color("#2B2140")
 const MARCO_JEFE_LUZ = Color("#54417F")
 const SEGMENTOS_JEFE = 10
 const NOMBRE_JEFE = "THE FALLEN"
+# Barras de vida sobre los enemigos normales (el Jefe tiene la suya abajo).
+const SEGUNDOS_BARRA_TRAS_GOLPE = 2.0  # la barra solo se ve este tiempo después de cada golpe
 
 # Tipografía: Cinzel (SIL Open Font License, ver fuentes/OFL_Cinzel.txt).
 # Si los archivos no están en la carpeta fuentes/, usa la fuente por defecto de Godot.
@@ -70,6 +72,7 @@ var pausa_t = 0.0
 # Puertas que el HUD señala con una flecha cuando se abren.
 var puertas = []            # [{nodo, cruzada, abierta_t}]
 var doble_previo = false
+var barras_enemigos = {}    # id del enemigo -> {mostrada, previa, flash, visto, altura}
 var doble_total = 0.0       # duración del daño x3 que dejó el último parry (para la barra)
 
 
@@ -223,6 +226,83 @@ func _vigilar_avisos_parry():
 		aviso_t = 7.0
 
 
+# Lleva la cuenta de la vida de cada enemigo para animar su barra
+# (baja de forma suave y destella cuando recibe daño).
+func _vigilar_enemigos(delta):
+	if partida == null:
+		return
+	for d in partida.enemigos:
+		var n = d.nodo
+		if not is_instance_valid(n) or n == jefe or not ("vida" in n):
+			continue
+		var id = n.get_instance_id()
+		if not barras_enemigos.has(id):
+			barras_enemigos[id] = {"mostrada": float(n.vida), "previa": int(n.vida), "flash": 0.0, "visto": 0.0, "altura": 0.0}
+		var b = barras_enemigos[id]
+		var vida_actual = int(n.vida)
+		if vida_actual < b.previa:
+			b.flash = 0.3
+			b.visto = SEGUNDOS_BARRA_TRAS_GOLPE
+		b.previa = vida_actual
+		b.mostrada = move_toward(b.mostrada, float(vida_actual), delta * 10.0)
+		b.flash = maxf(b.flash - delta, 0.0)
+		b.visto = maxf(b.visto - delta, 0.0)
+
+
+# Altura de la cabeza del enemigo sobre sus pies (se mide una vez con sus mallas).
+func _altura_enemigo(n):
+	var alto = 0.0
+	for malla in n.find_children("*", "MeshInstance3D", true, false):
+		var caja = malla.global_transform * malla.get_aabb()
+		alto = maxf(alto, caja.end.y - n.global_position.y)
+	return clampf(alto, 1.2, 4.0) if alto > 0.0 else 2.2
+
+
+# Barra pequeña sobre cada enemigo: vida en ranuras (una por punto de vida).
+func _barras_enemigos(_vp):
+	if partida == null:
+		return
+	var camara = get_viewport().get_camera_3d()
+	if camara == null:
+		return
+	for d in partida.enemigos:
+		var n = d.nodo
+		if not is_instance_valid(n) or n == jefe or not ("vida" in n) or n.is_queued_for_deletion():
+			continue
+		if ("muerto" in n and n.muerto) or int(n.vida) <= 0:
+			continue
+		var b = barras_enemigos.get(n.get_instance_id())
+		if b == null:
+			continue
+		if b.visto <= 0.0:
+			continue
+		if b.altura <= 0.0:
+			b.altura = _altura_enemigo(n)
+		var punto = n.global_position + Vector3(0.0, b.altura - 0.1, 0.0)
+		if camara.is_position_behind(punto):
+			continue
+		var pantalla = camara.unproject_position(punto)
+		var maximo = maxi(int(d.vida), 1)
+		var ranuras = mini(maximo, 10)
+		var anchura_ranura = 6
+		var ancho = ranuras * anchura_ranura + (ranuras - 1) + 4
+		var x = floori(pantalla.x / p - ancho / 2.0)
+		var y = floori(pantalla.y / p) - 5
+		var fraccion = clampf(b.mostrada / float(maximo), 0.0, 1.0)
+		var borde = HUESO_SOMBRA.lerp(HUESO, clampf(b.flash / 0.3, 0.0, 1.0))
+		_r(x - 1, y - 1, ancho + 2, 7, NEGRO)
+		_r(x, y, ancho, 5, borde if b.flash > 0.0 else MARCO_JEFE_LUZ)
+		_r(x + 1, y + 1, ancho - 2, 3, MARCO_JEFE)
+		for i in range(ranuras):
+			var sx = x + 2 + i * (anchura_ranura + 1)
+			_r(sx, y + 1, anchura_ranura, 3, PISTA_JEFE)
+			var parte = clampf(fraccion * ranuras - i, 0.0, 1.0)
+			var lleno = int(round(anchura_ranura * parte))
+			if lleno > 0:
+				_r(sx, y + 1, lleno, 3, ROJO[1])
+				_r(sx, y + 1, lleno, 1, ROJO[0])
+
+
 # Mientras dura el daño x3 tras un parry, guarda cuánto duró en total
 # para que la barra del indicador se vacíe de forma proporcional.
 func _vigilar_doble():
@@ -338,6 +418,7 @@ func _process(delta):
 			d.abierta_t += delta
 	_vigilar_avisos_parry()
 	_vigilar_doble()
+	_vigilar_enemigos(delta)
 	if salud != null and is_instance_valid(salud):
 		vida_mostrada = move_toward(vida_mostrada, float(salud.vida), delta * 6.0)
 	if jefe != null and is_instance_valid(jefe) and "vida" in jefe:
@@ -625,6 +706,8 @@ func _dibujar():
 	var vp = get_viewport().get_visible_rect().size
 	var wu = int(vp.x / p)
 	var fuente = fuente_ui
+	if not inicio_visible and not fin_visible:
+		_barras_enemigos(vp)
 	_barra_vida_jefe(wu, vp)
 	_aviso_ataque_jefe(wu)
 	_indicador_parry(wu)
