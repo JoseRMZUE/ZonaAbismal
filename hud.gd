@@ -16,28 +16,16 @@ const MARCO_JEFE_LUZ = Color("#54417F")
 const SEGMENTOS_JEFE = 10
 const NOMBRE_JEFE = "THE FALLEN"
 
-# Letras y números de 3x5 puntos: se conserva la tipografía pixel-art original.
-# El mapa incluye el alfabeto completo para que ningún carácter quede vacío.
-const FUENTE = {
-	"0": "111101101101111", "1": "010110010010111", "2": "111001111100111",
-	"3": "111001111001111", "4": "101101111001001", "5": "111100111001111",
-	"6": "111100111101111", "7": "111001010010010", "8": "111101111101111",
-	"9": "111101111001111", "/": "001001010100100", "-": "000000111000000",
-	"+": "000010111010000", ".": "000000000000010", ":": "000010000000010",
-	"?": "111001010000010", "!": "010010010000010",
-	"A": "010101111101101", "B": "110101110101110", "C": "011100100100011",
-	"D": "110101101101110", "E": "111100110100111", "F": "111100110100100",
-	"G": "011100101101011", "H": "101101111101101", "I": "111010010010111",
-	"J": "001001001101010", "K": "101101110101101", "L": "100100100100111",
-	"M": "101111111101101", "N": "101111111101101", "O": "010101101101010",
-	"P": "110101111100100", "Q": "010101101111011", "R": "110101111101101",
-	"S": "011100010001110", "T": "111010010010010", "U": "101101101101111",
-	"V": "101101101101010", "W": "101101111111101", "X": "101101010101101",
-	"Y": "101101010010010", "Z": "111001010100111",
-	" ": "000000000000000",
-}
+# Tipografía: Cinzel (SIL Open Font License, ver fuentes/OFL_Cinzel.txt).
+# Si los archivos no están en la carpeta fuentes/, usa la fuente por defecto de Godot.
+const RUTA_FUENTE = "res://fuentes/Cinzel.ttf"
+const RUTA_TITULO = "res://fuentes/CinzelDecorative-Bold.ttf"
+const ALTO_MAYUSCULA = 0.7        # las mayúsculas de Cinzel miden 0.7 del tamaño
+const ALTO_TEXTO_PX = 5.2         # alto de las mayúsculas del texto pequeño, en puntos del HUD
 
 var lienzo = null
+var fuente_ui: Font = null        # texto normal (Cinzel, negrita)
+var fuente_titulo: Font = null    # títulos grandes (Cinzel Decorative)
 var partida = null
 var jugador = null
 var salud = null
@@ -85,7 +73,25 @@ var doble_previo = false
 var doble_total = 0.0       # duración del daño x3 que dejó el último parry (para la barra)
 
 
+func _cargar_fuentes():
+	fuente_ui = ThemeDB.fallback_font
+	fuente_titulo = ThemeDB.fallback_font
+	if ResourceLoader.exists(RUTA_FUENTE):
+		var base = load(RUTA_FUENTE)
+		if base is Font:
+			var variacion = FontVariation.new()
+			variacion.base_font = base
+			var peso = TextServerManager.get_primary_interface().name_to_tag("weight")
+			variacion.variation_opentype = {peso: 700}
+			fuente_ui = variacion
+	if ResourceLoader.exists(RUTA_TITULO):
+		var titulo = load(RUTA_TITULO)
+		if titulo is Font:
+			fuente_titulo = titulo
+
+
 func _ready():
+	_cargar_fuentes()
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_to_group("hud")
@@ -360,42 +366,37 @@ func _r(x, y, w, h, color):
 	lienzo.draw_rect(Rect2(x * p, y * p, w * p, h * p), color)
 
 
+# Reduce el tamaño de la letra si el texto no cabe en el ancho dado.
+func _tam_ajustado(fuente, texto, tam, ancho_max):
+	var ancho = fuente.get_string_size(texto, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
+	if ancho <= ancho_max or ancho <= 0.0:
+		return tam
+	return maxi(8, int(floor(tam * ancho_max / ancho)))
+
+
+func _tam_texto():
+	return maxi(8, int(round(ALTO_TEXTO_PX * p / ALTO_MAYUSCULA)))
+
+
+func _texto_mayusculas(s):
+	return String(s).to_upper()
+
+
+# Texto pequeño del HUD: (x, y) es la esquina de arriba a la izquierda, en puntos.
+# Devuelve el ancho dibujado, en puntos.
 func _texto_px(s, x, y, color):
-	# Normaliza acentos para conservar el mismo glifo pixel-art sin dejar
-	# caracteres desconocidos en blanco.
-	var texto := String(s).to_upper()
-	texto = texto.replace("¿", "?").replace("¡", "!")
-	var cx = x
-	for ch in texto:
-		var caracter_original := ch
-		var base := ch
-		if ch == "Á" or ch == "À" or ch == "Â": base = "A"
-		elif ch == "É" or ch == "È" or ch == "Ê": base = "E"
-		elif ch == "Í" or ch == "Ì" or ch == "Î": base = "I"
-		elif ch == "Ó" or ch == "Ò" or ch == "Ô": base = "O"
-		elif ch == "Ú" or ch == "Ù" or ch == "Û" or ch == "Ü": base = "U"
-		elif ch == "Ñ": base = "N"
-		var patron = FUENTE.get(base, FUENTE["?"])
-		for i in range(15):
-			if patron[i] == "1":
-				# Sombra pixelada para separar el glifo sin cambiar su forma.
-				_r(cx + (i % 3) + 1, y + floori(i / 3.0) + 1, 1, 1, NEGRO)
-		for i in range(15):
-			if patron[i] == "1":
-				_r(cx + (i % 3), y + floori(i / 3.0), 1, 1, color)
-		# Acentos y Ñ son parte del mismo alfabeto: se forman con píxeles.
-		if caracter_original == "Ñ":
-			_r(cx, y - 1, 1, 1, color)
-			_r(cx + 1, y - 2, 1, 1, color)
-		elif caracter_original in ["Á", "À", "Â", "É", "È", "Ê", "Í", "Ì", "Î", "Ó", "Ò", "Ô", "Ú", "Ù", "Û", "Ü"]:
-			_r(cx + 1, y - 1, 1, 1, color)
-		cx += 4
-	return cx - x
+	var texto = _texto_mayusculas(s)
+	var tam = _tam_texto()
+	var base = Vector2(x * p, (y + ALTO_TEXTO_PX + 0.2) * p)
+	lienzo.draw_string_outline(fuente_ui, base, texto, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, maxi(2, p), NEGRO)
+	lienzo.draw_string(fuente_ui, base, texto, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, color)
+	return _ancho_px(s)
 
 
 func _ancho_px(s):
-	var texto := String(s).to_upper()
-	return texto.length() * 4 - 1
+	var tam = _tam_texto()
+	var ancho = fuente_ui.get_string_size(_texto_mayusculas(s), HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
+	return int(ceil(ancho / float(p)))
 
 
 # Hexágono con las puntas a los lados, como el marco de la imagen.
@@ -434,11 +435,13 @@ func _barra(x, y, w, h, fraccion, colores, pista, segmentos, texto, etiqueta, br
 			_r(ix + int(iw * s / float(segmentos)), iy, 1, filas, NEGRO)
 	# placa con el número y la etiqueta
 	var py = y + h
+	var ancho_num = _ancho_px(texto)
+	var ancho_placa = maxi(46, 11 + ancho_num + 4 + _ancho_px(etiqueta) + 10)
 	for r in range(8):
-		_r(x + 8, py + r, 46 - r, 1, FONDO)
-	_r(x + 8, py + 7, 39, 1, HUESO_SOMBRA)
-	var ancho = _texto_px(texto, x + 11, py + 1, HUESO)
-	_texto_px(etiqueta, x + 11 + ancho + 4, py + 1, HUESO_SOMBRA)
+		_r(x + 8, py + r, ancho_placa - r, 1, FONDO)
+	_r(x + 8, py + 7, ancho_placa - 7, 1, HUESO_SOMBRA)
+	_texto_px(texto, x + 11, py + 1, HUESO)
+	_texto_px(etiqueta, x + 11 + ancho_num + 4, py + 1, HUESO_SOMBRA)
 	# alas y orbe a la izquierda
 	_alas(x, y, h)
 
@@ -453,6 +456,10 @@ func _rombo(cx, cy, radio, color):
 # Barra del jefe: marco oscuro con diez ranuras. Vacía, las ranuras se ven
 # oscuras; con la vida llena, todas se rellenan de rojo. Cada ranura se vacía
 # de derecha a izquierda a medida que el jefe pierde vida.
+func _barra_jefe_visible():
+	return jefe != null and is_instance_valid(jefe) and ("jugador_en_sala" in jefe) and jefe.jugador_en_sala and not jefe.muerto
+
+
 func _barra_vida_jefe(wu, vp, fuente):
 	if jefe == null or not is_instance_valid(jefe):
 		return
@@ -617,7 +624,7 @@ func _dibujar():
 		return
 	var vp = get_viewport().get_visible_rect().size
 	var wu = int(vp.x / p)
-	var fuente = ThemeDB.fallback_font
+	var fuente = fuente_ui
 	_barra_vida_jefe(wu, vp, fuente)
 	_aviso_ataque_jefe(wu, vp)
 	_indicador_parry(wu)
@@ -695,14 +702,14 @@ func _dibujar():
 		lienzo.draw_rect(Rect2(0, cy - 46, vp.x, 112), Color(NEGRO.r, NEGRO.g, NEGRO.b, 0.72 * a))
 		lienzo.draw_rect(Rect2(0, cy - 46, vp.x, 3), Color(ORO.r, ORO.g, ORO.b, a))
 		lienzo.draw_rect(Rect2(0, cy + 63, vp.x, 3), Color(ORO.r, ORO.g, ORO.b, a))
-		lienzo.draw_string(fuente, Vector2(0, cy + 8), "EL JEFE HA CAÍDO", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 46, Color(ORO_CLARO.r, ORO_CLARO.g, ORO_CLARO.b, a))
+		lienzo.draw_string(fuente_titulo, Vector2(0, cy + 8), "EL  JEFE HA CAÍDO", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 46, Color(ORO_CLARO.r, ORO_CLARO.g, ORO_CLARO.b, a))
 		lienzo.draw_string(fuente, Vector2(0, cy + 44), "La luz del templo vuelve a respirar", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 20, Color(HUESO.r, HUESO.g, HUESO.b, a))
 
 	# --- "has caído" ----------------------------------------------------------
 	if fade > 0.001:
 		lienzo.draw_rect(Rect2(Vector2.ZERO, vp), Color(0, 0, 0, 0.88 * fade))
 		var tc = Color(0.84, 0.23, 0.23, fade)
-		lienzo.draw_string(fuente, Vector2(0, vp.y / 2.0), "HAS CAÍDO", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 54, tc)
+		lienzo.draw_string(fuente_titulo, Vector2(0, vp.y / 2.0), "HAS CAÍDO", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 54, tc)
 		if cayo_con_ceniza:
 			lienzo.draw_string(fuente, Vector2(0, vp.y / 2.0 + 40), "Tu ceniza queda en el lugar donde caíste", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 20, Color(HUESO.r, HUESO.g, HUESO.b, fade))
 
@@ -799,7 +806,7 @@ func _pantalla_fin(vp, fuente):
 	var y = vp.y * 0.2
 	var dorado = Color(ORO_CLARO.r, ORO_CLARO.g, ORO_CLARO.b, a)
 	var hueso = Color(HUESO.r, HUESO.g, HUESO.b, a)
-	lienzo.draw_string(fuente, Vector2(0, y), "FIN DE LA ZONA ABISMAL", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 46, dorado)
+	lienzo.draw_string(fuente_titulo, Vector2(0, y), "FIN DE LA ZONA ABISMAL", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 46, dorado)
 	lienzo.draw_rect(Rect2(cx - 220, y + 14, 440, 3), Color(ORO.r, ORO.g, ORO.b, a))
 	lienzo.draw_string(fuente, Vector2(0, y + 52), "El penitente cruzó el templo y llegó al bosque", HORIZONTAL_ALIGNMENT_CENTER, vp.x, 20, hueso)
 	var filas = []
@@ -868,12 +875,12 @@ func _pantalla_inicio(vp, fuente, pausa = false):
 
 	var cx = vp.x / 2.0
 	var y = y0 + 52.0 * e
-	lienzo.draw_string(fuente, Vector2(x0, y), "PAUSA" if pausa else "ZONA ABISMAL", HORIZONTAL_ALIGNMENT_CENTER, w, int(34 * e), dorado)
+	lienzo.draw_string(fuente_titulo, Vector2(x0, y), "PAUSA" if pausa else "ZONA ABISMAL", HORIZONTAL_ALIGNMENT_CENTER, w, int(34 * e), dorado)
 	lienzo.draw_rect(Rect2(cx - 110.0 * e, y + 12.0 * e, 220.0 * e, 3), oro)
 	var subtitulo = "Cruza el templo, mata a los enemigos y consigue tu redención."
 	if pausa:
 		subtitulo = ("Objetivo: " + objetivo) if objetivo != "" else "Juego en pausa"
-	lienzo.draw_string(fuente, Vector2(x0, y + 46.0 * e), subtitulo, HORIZONTAL_ALIGNMENT_CENTER, w, int(16 * e), hueso)
+	lienzo.draw_string(fuente, Vector2(x0, y + 46.0 * e), subtitulo, HORIZONTAL_ALIGNMENT_CENTER, w, _tam_ajustado(fuente, subtitulo, int(16 * e), w - 16.0 * e), hueso)
 
 	var tam = int(15 * e)
 	var fila = 38.0 * e
@@ -958,7 +965,11 @@ func _aviso_parry(vp, fuente):
 	var w = ancho_txt + 110.0 * e
 	var h = 70.0 * e
 	var x0 = (vp.x - w) / 2.0
-	var y0 = vp.y - h - 70.0 * e
+	var margen_abajo = 70.0 * e
+	if _barra_jefe_visible():
+		# Sube el aviso para no tapar la barra de vida del jefe.
+		margen_abajo = maxf(margen_abajo, 41.0 * p + 14.0)
+	var y0 = vp.y - h - margen_abajo
 	lienzo.draw_rect(Rect2(x0, y0, w, h), Color(NEGRO.r, NEGRO.g, NEGRO.b, 0.9 * a))
 	lienzo.draw_rect(Rect2(x0, y0, w, h), Color(ORO.r, ORO.g, ORO.b, a), false, 2.0)
 	var kw = _tecla(fuente, tecla_txt, x0 + 22.0 * e, y0 + (h - tam * 1.9) / 2.0, tam, a)
